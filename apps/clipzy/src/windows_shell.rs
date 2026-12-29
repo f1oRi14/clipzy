@@ -454,7 +454,7 @@ unsafe extern "system" fn tray_window_proc(
         }
     }
 
-    // Restarting capture loses the replay, so do it only for a different main
+    // Restarting capture interrupts the replay, so do it only for a different main
     // monitor. Games change the resolution, and DBT_DEVNODES_CHANGED arrives for
     // any device, even headphones.
     let display_mode_changed = message == WM_DISPLAYCHANGE_VALUE;

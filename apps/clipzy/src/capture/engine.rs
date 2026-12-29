@@ -2,6 +2,7 @@
 //!
 //! A supervisor thread starts the session, repeats frames while the screen is
 //! still, and starts a new session after an error, a monitor change or sleep.
+//! Only sleep empties the replay.
 
 use std::{
     sync::{
@@ -43,8 +44,8 @@ const WGC_MIN_UPDATE_INTERVAL: Duration = Duration::from_millis(1);
 /// How often the supervisor checks the live session. The same wake-up lets a
 /// session with a static screen repeat its last frame (see `idle_tick`).
 const CAPTURE_SUPERVISOR_POLL_INTERVAL: Duration = Duration::from_millis(50);
-/// Time for a monitor change to finish.
-const DISPLAY_SETTLE_TIME: Duration = Duration::from_millis(500);
+/// A monitor change is over when Windows has not mentioned it for this long.
+const DISPLAY_SETTLE_TIME: Duration = Duration::from_millis(200);
 const CAPTURE_RETRY_BASE_DELAY: Duration = Duration::from_secs(1);
 const CAPTURE_RETRY_MAX_DELAY: Duration = Duration::from_secs(15);
 const CAPTURE_STABLE_SESSION_RESET: Duration = Duration::from_secs(30);
@@ -465,10 +466,6 @@ impl Supervisor {
         let mut ready = Some(ready);
         let mut attempt = 0;
         loop {
-            // Every session has its own timeline; old sound would not match it.
-            for audio in &self.audio_buffers {
-                audio.lock().clear();
-            }
             let session = match self.start_session() {
                 Ok(session) => session,
                 Err(error) => {
@@ -495,8 +492,10 @@ impl Supervisor {
                 }
                 SessionEnd::Restart(reason) => {
                     tracing::info!(reason, "Restarting capture");
+                    let capture = session.callback();
                     stop_session(session);
-                    self.discard_replay();
+                    store_last_images(&capture);
+                    self.report_interruption();
                     if !self.wait_for_changes_to_settle() {
                         return;
                     }
@@ -505,7 +504,7 @@ impl Supervisor {
                 SessionEnd::Sleep => {
                     tracing::info!("Windows is going to sleep; stopping capture");
                     stop_session(session);
-                    self.discard_replay();
+                    self.report_interruption();
                     if !self.wait_for_resume() {
                         return;
                     }
@@ -513,10 +512,12 @@ impl Supervisor {
                     attempt = 0;
                 }
                 SessionEnd::Failed => {
+                    let capture = session.callback();
                     let reason = match session.wait() {
                         Ok(()) => "Windows closed the capture session".to_owned(),
                         Err(error) => error.to_string(),
                     };
+                    store_last_images(&capture);
                     if started_at.elapsed() >= CAPTURE_STABLE_SESSION_RESET {
                         attempt = 0;
                     }
@@ -567,17 +568,14 @@ impl Supervisor {
         }
     }
 
-    fn discard_replay(&self) {
-        self.buffer.lock().clear();
+    fn report_interruption(&self) {
         notify_capture_event(&self.on_event, CaptureEngineEvent::Recovering);
     }
 
     /// Windows sends several notifications for one change.
     fn wait_for_changes_to_settle(&self) -> bool {
-        let deadline = Instant::now() + DISPLAY_SETTLE_TIME;
         loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            match self.commands.recv_timeout(remaining) {
+            match self.commands.recv_timeout(DISPLAY_SETTLE_TIME) {
                 Ok(CaptureSupervisorCommand::Stop) | Err(RecvTimeoutError::Disconnected) => {
                     return false;
                 }
@@ -594,10 +592,15 @@ impl Supervisor {
         loop {
             match self.commands.recv() {
                 Ok(CaptureSupervisorCommand::Stop) | Err(_) => return false,
-                Ok(CaptureSupervisorCommand::Power(CapturePowerEvent::Resume)) => return true,
+                Ok(CaptureSupervisorCommand::Power(CapturePowerEvent::Resume)) => break,
                 Ok(CaptureSupervisorCommand::Power(_)) => {}
             }
         }
+        self.buffer.lock().clear();
+        for audio in &self.audio_buffers {
+            audio.lock().clear();
+        }
+        true
     }
 
     fn wait_before_retry(&self, attempt: u32, reason: &str) -> bool {
@@ -608,7 +611,7 @@ impl Supervisor {
             reason,
             "Capture is not running; trying again"
         );
-        self.discard_replay();
+        self.report_interruption();
         match self.commands.recv_timeout(delay) {
             Ok(CaptureSupervisorCommand::Stop) | Err(RecvTimeoutError::Disconnected) => false,
             Ok(CaptureSupervisorCommand::Power(CapturePowerEvent::Suspend)) => {
@@ -630,6 +633,15 @@ fn stop_session(session: CaptureSession) {
         }
     }
 }
+
+/// The encoder still holds the last seconds. Without them a clip would show a
+/// still image for longer than the interruption lasted.
+fn store_last_images(capture: &Mutex<RollingBufferCapture>) {
+    if let Err(error) = capture.lock().on_closed() {
+        tracing::warn!(%error, "The last images before the interruption may be missing");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -746,7 +758,12 @@ mod tests {
     /// `cargo test -p clipzy monitor_change -- --ignored --nocapture --test-threads=1`
     #[test]
     #[ignore = "needs an active monitor and an H.264 encoder"]
-    fn a_monitor_change_starts_a_new_replay_and_keeps_the_clip_being_saved() {
+    fn a_monitor_change_keeps_the_replay() {
+        let _ = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::INFO)
+            .with_ansi(false)
+            .with_writer(std::io::stdout)
+            .try_init();
         // SAFETY: balanced only by the end of the process.
         let _ = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }.unwrap();
         let directory = tempfile::tempdir().unwrap();
@@ -758,27 +775,16 @@ mod tests {
             let engine =
                 WindowsCaptureEngine::start(|_| {}, options, &ChosenDevices::default()).unwrap();
             let shared = engine.shared_buffer();
-            let latest = || {
-                let buffer = shared.lock();
-                let clip = buffer
-                    .latest_end_ms()
-                    .filter(|end_ms| *end_ms >= 3_100)
-                    .map(|end_ms| buffer.snapshot(end_ms - 100, 3_000).unwrap());
-                (buffer.timeline_generation(), clip)
-            };
-            let wait_for_footage = |after: Option<u64>| {
+            let wait_until = |end_ms: u64| {
                 let started = Instant::now();
-                loop {
-                    if let (generation, Some(clip)) = latest()
-                        && after.is_none_or(|previous| generation > previous)
-                    {
-                        return (generation, clip, started.elapsed());
-                    }
+                while shared.lock().latest_end_ms().unwrap_or(0) < end_ms {
                     assert!(started.elapsed() < Duration::from_secs(15), "{method}");
                     std::thread::sleep(Duration::from_millis(50));
                 }
             };
-            let (generation, before, _) = wait_for_footage(None);
+            wait_until(3_000);
+            // The encoder holds the images since the last keyframe.
+            std::thread::sleep(Duration::from_millis(700));
 
             // Windows sends several notifications for one change.
             let events = engine.power_event_sender();
@@ -786,18 +792,41 @@ mod tests {
                 events.send(CapturePowerEvent::DisplayChanged).unwrap();
                 std::thread::sleep(Duration::from_millis(60));
             }
-            let (after_generation, after, elapsed) = wait_for_footage(Some(generation));
-            println!(
-                "RESULT {method} 3 s of new footage in {elapsed:?}, restarts={}",
-                after_generation - generation
-            );
+            wait_until(8_000);
+
+            let (clip, origin_100ns) = {
+                let buffer = shared.lock();
+                assert_eq!(buffer.timeline_generation(), 0);
+                assert!(buffer.continuous_start_ms().unwrap() < 100);
+                let clip = buffer.snapshot_range(1_000, 7_900).unwrap();
+                (clip, buffer.timeline_origin_100ns().unwrap())
+            };
+            let [first, last] = [clip.segments.first(), clip.segments.last()]
+                .map(|segment| segment.unwrap().recording);
+            assert_eq!(last, first + 1, "capture must start again only once");
+
+            // The microphone keeps recording while capture starts again.
+            let (_, microphone) = engine.shared_audio_buffers();
+            let sound = microphone
+                .lock()
+                .snapshot_range(origin_100ns + 10_000_000, origin_100ns + 79_000_000);
             drop(engine);
-            for (name, clip) in [("before", &before), ("after", &after)] {
-                let path = directory.path().join(format!("{method}-{name}.mp4"));
-                let report =
-                    crate::remux::remux_snapshot(clip, None, None, &path, 100, 100).unwrap();
-                assert_eq!(report.duration_ms, 3_000);
+            if let Ok(sound) = &sound {
+                let longest_silence_100ns = sound
+                    .chunks
+                    .windows(2)
+                    .map(|pair| pair[1].start_100ns - pair[0].end_100ns())
+                    .max();
+                println!("SOUND {method} longest silence {longest_silence_100ns:?}");
+                assert!(longest_silence_100ns.unwrap() < 200_000);
             }
+            let path = directory.path().join(format!("{method}.mp4"));
+            let report =
+                crate::remux::remux_snapshot(&clip, None, sound.as_ref().ok(), &path, 100, 100)
+                    .unwrap();
+            println!("RESULT {method} {report:?}");
+            assert_eq!(report.duration_ms, 6_900);
+            assert!(report.max_visible_frame_gap_100ns < 15_000_000);
         }
     }
 }

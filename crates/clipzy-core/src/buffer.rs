@@ -102,6 +102,7 @@ impl SegmentStorage {
 #[derive(Debug, Clone)]
 struct Segment {
     sequence: u64,
+    recording: u32,
     start_ms: u64,
     duration_ms: u64,
     storage: SegmentStorage,
@@ -118,6 +119,8 @@ impl Segment {
 #[derive(Debug, Clone)]
 pub struct SegmentRef {
     pub sequence: u64,
+    /// Changes when capture starts again. The format can change only there.
+    pub recording: u32,
     pub start_ms: u64,
     pub duration_ms: u64,
     storage: SegmentStorage,
@@ -193,6 +196,23 @@ impl BufferSnapshot {
         (covered_until < self.requested_end_ms).then_some((covered_until, self.requested_end_ms))
     }
 
+    /// The part of this snapshot between two moments inside it.
+    pub fn part(&self, start_ms: u64, end_ms: u64) -> Self {
+        let segments: Vec<SegmentRef> = self
+            .segments
+            .iter()
+            .filter(|segment| segment.end_ms() > start_ms && segment.start_ms < end_ms)
+            .cloned()
+            .collect();
+        Self {
+            requested_start_ms: start_ms,
+            requested_end_ms: end_ms,
+            actual_start_ms: segments.first().map_or(start_ms, |first| first.start_ms),
+            actual_end_ms: segments.last().map_or(end_ms, SegmentRef::end_ms),
+            segments,
+        }
+    }
+
     /// A snapshot is complete only if every millisecond in the requested range
     /// is covered, including the boundaries and all intervals between GOPs.
     pub fn is_complete(&self) -> bool {
@@ -201,19 +221,23 @@ impl BufferSnapshot {
 }
 
 /// Hybrid circular storage for already-encoded, independently decodable GOP
-/// segments. The encoder must start every segment with an IDR/keyframe and use
-/// the same codec configuration across the snapshot.
+/// segments. The encoder must start every segment with an IDR/keyframe and keep
+/// the same codec configuration during a recording.
 ///
 /// Recent segments remain in RAM while the live + snapshot-pinned payloads fit
 /// the RAM budget. Old in-ring segments spill to this session's private temp
 /// directory before RAM is exceeded. Payloads pinned by a save snapshot remain
 /// charged to the relevant budget until that snapshot releases them.
+///
+/// Capture can stop for a moment and continue, for example when the main monitor
+/// changes. Each of those recordings adds to the same timeline.
 pub struct CircularBuffer {
     limits: BufferLimits,
     segments: VecDeque<Segment>,
     memory_usage: Arc<AtomicU64>,
     disk_usage: Arc<AtomicU64>,
     next_sequence: u64,
+    recording: u32,
     last_end_ms: Option<u64>,
     /// WGC's absolute SystemRelativeTime/QPC timestamp for the first frame in
     /// this buffer timeline. Replay requests use the same clock to map the
@@ -224,6 +248,9 @@ pub struct CircularBuffer {
     storage_failing: bool,
     storage_failure: Option<BufferError>,
 }
+
+/// Longest interruption that a clip covers with the last image before it.
+const LONGEST_COVERED_INTERRUPTION_MS: u64 = 10_000;
 
 fn session_root() -> PathBuf {
     std::env::temp_dir().join("clipzy").join("buffer-sessions")
@@ -291,6 +318,7 @@ impl CircularBuffer {
             memory_usage: Arc::new(AtomicU64::new(0)),
             disk_usage: Arc::new(AtomicU64::new(0)),
             next_sequence: 0,
+            recording: 0,
             last_end_ms: None,
             timeline_origin_100ns: None,
             timeline_generation: 0,
@@ -356,14 +384,31 @@ impl CircularBuffer {
     /// fresh timestamp sequence. Existing snapshots remain valid because their
     /// payload references are independently reference-counted.
     ///
-    /// This is used when the active encoder backend changes at runtime: GOPs
-    /// produced by different H.264 MFTs may have different codec sequence
-    /// headers and must never be combined into one MP4 replay.
+    /// This is used after the PC sleeps: what was recorded before is not part of
+    /// what is happening now.
     pub fn clear(&mut self) {
         self.segments.clear();
         self.last_end_ms = None;
         self.timeline_origin_100ns = None;
         self.timeline_generation = self.timeline_generation.wrapping_add(1);
+    }
+
+    /// Tells that the next segments come from a new encoder.
+    pub fn start_recording(&mut self) {
+        self.recording = self.recording.wrapping_add(1);
+    }
+
+    /// Keeps the last image of the previous recording on screen until the new one
+    /// starts at `start_ms`, so a clip can contain both.
+    fn cover_interruption(&mut self, start_ms: u64) {
+        if let Some(last) = self.segments.back_mut()
+            && last.recording != self.recording
+            && start_ms > last.start_ms
+            && start_ms <= last.end_ms() + LONGEST_COVERED_INTERRUPTION_MS
+        {
+            last.duration_ms = start_ms - last.start_ms;
+            self.last_end_ms = Some(start_ms);
+        }
     }
 
     /// Adds one encoded segment. The segment boundary must be independently
@@ -382,6 +427,7 @@ impl CircularBuffer {
         if !starts_with_keyframe {
             return Err(BufferError::SegmentMustStartWithKeyframe);
         }
+        self.cover_interruption(start_ms);
         if self.last_end_ms.is_some_and(|last_end| start_ms < last_end) {
             return Err(BufferError::NonMonotonicTimestamp);
         }
@@ -398,6 +444,7 @@ impl CircularBuffer {
         self.last_end_ms = Some(end_ms);
         self.segments.push_back(Segment {
             sequence,
+            recording: self.recording,
             start_ms,
             duration_ms,
             storage,
@@ -456,6 +503,7 @@ impl CircularBuffer {
             })
             .map(|segment| SegmentRef {
                 sequence: segment.sequence,
+                recording: segment.recording,
                 start_ms: segment.start_ms,
                 duration_ms: segment.duration_ms,
                 storage: segment.storage.clone(),
@@ -686,6 +734,40 @@ mod tests {
         assert!(buffer.snapshot_range(2_500, 4_200).unwrap().is_complete());
         assert!(!buffer.snapshot_range(2_400, 4_200).unwrap().is_complete());
     }
+
+    #[test]
+    fn a_clip_continues_across_a_short_interruption() {
+        let mut buffer = CircularBuffer::new(BufferLimits {
+            retention_ms: 60_000,
+            ..limits()
+        })
+        .unwrap();
+        buffer.push_segment(0, 1_000, true, vec![1]).unwrap();
+        buffer.push_segment(1_000, 400, true, vec![2]).unwrap();
+        buffer.start_recording();
+        buffer.push_segment(3_500, 1_000, true, vec![3]).unwrap();
+        assert_eq!(buffer.continuous_start_ms(), Some(0));
+
+        let clip = buffer.snapshot_range(500, 4_200).unwrap();
+        assert!(clip.is_complete());
+        let recordings: Vec<_> = clip.segments.iter().map(|gop| gop.recording).collect();
+        assert_eq!(recordings, [0, 0, 1]);
+        assert_eq!(clip.segments[1].end_ms(), 3_500);
+
+        let (before, after) = (clip.part(500, 3_500), clip.part(3_500, 4_200));
+        assert!(before.is_complete() && after.is_complete());
+        assert_eq!((before.segments.len(), after.segments.len()), (2, 1));
+
+        // A new encoder can start slightly before the end of the last image.
+        buffer.start_recording();
+        buffer.push_segment(4_490, 1_000, true, vec![4]).unwrap();
+        assert_eq!(buffer.continuous_start_ms(), Some(0));
+
+        buffer.start_recording();
+        buffer.push_segment(20_000, 1_000, true, vec![5]).unwrap();
+        assert_eq!(buffer.continuous_start_ms(), Some(20_000));
+    }
+
     #[test]
     fn creates_unique_session_directories_when_buffers_start_concurrently() {
         let workers: Vec<_> = (0..8)
@@ -926,6 +1008,7 @@ mod tests {
             segments: vec![
                 SegmentRef {
                     sequence: 0,
+                    recording: 0,
                     start_ms: 0,
                     duration_ms: 500,
                     storage: SegmentStorage::Memory(MemoryPayload::new(
@@ -935,6 +1018,7 @@ mod tests {
                 },
                 SegmentRef {
                     sequence: 1,
+                    recording: 0,
                     start_ms: 1_000,
                     duration_ms: 1_000,
                     storage: SegmentStorage::Memory(MemoryPayload::new(

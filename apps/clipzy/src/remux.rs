@@ -652,10 +652,18 @@ fn write_clip(
     let _media_foundation = MediaFoundationSession::start()?;
 
     let read_gop = |index: usize| {
-        let bytes = snapshot.segments[index]
+        let segment = &snapshot.segments[index];
+        let bytes = segment
             .read_bytes()
             .map_err(|error| format!("Could not read the replay: {error}"))?;
-        decode_segment(&bytes).map_err(|error| format!("The replay is damaged: {error}"))
+        let mut gop =
+            decode_segment(&bytes).map_err(|error| format!("The replay is damaged: {error}"))?;
+        // The last image before an interruption stays until the video continues.
+        if let Some(last) = gop.samples.last_mut() {
+            let end_100ns = (segment.end_ms() * 10_000) as i64;
+            last.duration_100ns = last.duration_100ns.max(end_100ns - last.pts_100ns);
+        }
+        Ok::<_, String>(gop)
     };
     let first_gop = read_gop(0)?;
     let first_pts_100ns = first_gop

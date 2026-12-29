@@ -16,7 +16,7 @@ use std::{
 };
 
 use clipzy_core::{
-    AppConfig, AudioBuffer, AudioSnapshot, BufferSnapshot, CircularBuffer, SaveCooldown,
+    AppConfig, AudioBuffer, AudioSnapshot, BufferSnapshot, CircularBuffer, SaveCooldown, SegmentRef,
 };
 use slint::ComponentHandle;
 use windows::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetLocalTime};
@@ -26,6 +26,7 @@ use crate::{
     clip_folder::{
         FolderProblem, SaveFailure, SavedIn, save_with_desktop_fallback, unused_clip_path,
     },
+    encoded_segment::segment_format,
     remux::{self, RemuxReport},
     replay_notification::{self, Toast},
 };
@@ -118,6 +119,58 @@ pub(crate) struct SaveJob {
 }
 
 impl SaveJob {
+    /// The size and the encoder cannot change inside one MP4. If the new main
+    /// monitor needs others, its part of the replay goes to a clip of its own.
+    fn split_by_format(self) -> Vec<Self> {
+        let segments = &self.snapshot.segments;
+        let format = |segment: &SegmentRef| {
+            let bytes = segment.read_bytes().ok()?;
+            segment_format(&bytes).ok()
+        };
+        let mut starts = vec![self.snapshot.requested_start_ms];
+        for pair in segments.windows(2) {
+            if pair[0].recording != pair[1].recording && format(&pair[0]) != format(&pair[1]) {
+                starts.push(pair[1].start_ms);
+            }
+        }
+        if starts.len() == 1 {
+            return vec![self];
+        }
+
+        let ends = starts[1..].iter().chain([&self.snapshot.requested_end_ms]);
+        let mut parts: Vec<(u64, u64)> = starts.iter().zip(ends).map(|(s, e)| (*s, *e)).collect();
+        let longest_ms = parts.iter().map(|(start, end)| end - start).max();
+        parts.retain(|(start, end)| {
+            end - start >= MINIMUM_FIRST_CLIP_MS || Some(end - start) == longest_ms
+        });
+        tracing::info!(
+            ?parts,
+            "The video format changed; saving each part as a clip"
+        );
+        parts
+            .into_iter()
+            .map(|(start_ms, end_ms)| self.part(start_ms, end_ms))
+            .collect()
+    }
+
+    fn part(&self, start_ms: u64, end_ms: u64) -> Self {
+        let sound = |audio: &Option<AudioSnapshot>| {
+            let audio = audio.as_ref()?;
+            let [start_100ns, end_100ns] = [start_ms, end_ms].map(|ms| {
+                let elapsed_ms = ms - self.snapshot.requested_start_ms;
+                audio.requested_start_100ns + (elapsed_ms * 10_000) as i64
+            });
+            audio.part(start_100ns, end_100ns)
+        };
+        Self {
+            snapshot: self.snapshot.part(start_ms, end_ms),
+            system_audio: sound(&self.system_audio),
+            microphone_audio: sound(&self.microphone_audio),
+            output_path: self.output_path.clone(),
+            ..*self
+        }
+    }
+
     /// Space the finished MP4 needs, with a margin for its metadata.
     fn required_bytes(&self) -> u64 {
         const AUDIO_BYTES_PER_MS: u64 = 24;
@@ -137,8 +190,17 @@ impl SaveJob {
         &self,
         desktop: Option<&Path>,
     ) -> Result<(RemuxReport, SavedIn), SaveFailure> {
+        // The other part of a split clip may have this name already.
+        let output_path = unused_clip_path(
+            self.output_path.parent().unwrap_or(Path::new("")),
+            &self
+                .output_path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy(),
+        );
         let save = |system_audio, microphone_audio| {
-            save_with_desktop_fallback(&self.output_path, desktop, self.required_bytes(), |path| {
+            save_with_desktop_fallback(&output_path, desktop, self.required_bytes(), |path| {
                 crate::thread_priority::at_game_priority(|| {
                     remux::remux_snapshot(
                         &self.snapshot,
@@ -176,7 +238,7 @@ pub(crate) fn start_worker(
     let worker = thread::Builder::new()
         .name("clipzy-replay-save".to_owned())
         .spawn(move || {
-            while let Ok(job) = receiver.recv() {
+            for job in receiver.into_iter().flat_map(SaveJob::split_by_format) {
                 tracing::info!(
                     output_path = %job.output_path.display(),
                     segment_count = job.snapshot.segments.len(),
@@ -467,7 +529,118 @@ fn requested_clip_range(
 
 #[cfg(test)]
 mod tests {
-    use super::{ClipTimestamp, clip_filename_stem, requested_clip_range};
+    use super::*;
+    use crate::mft_encoder::{EncoderEvent, EncoderSelection, RawFrame, VideoEncoder};
+    use clipzy_core::{AudioChunk, BufferLimits};
+
+    const FRAME_100NS: i64 = 166_667;
+
+    /// Adds `seconds` of video from a new encoder.
+    fn record(
+        buffer: &mut CircularBuffer,
+        (width, height): (u32, u32),
+        start_ms: i64,
+        seconds: i64,
+    ) {
+        let selection = EncoderSelection::SoftwareOnly;
+        let mut encoder =
+            VideoEncoder::start_with_selection(width, height, 60, 4_000_000, 1, selection).unwrap();
+        for index in 0..seconds * 60 {
+            let frame = || RawFrame {
+                timestamp_100ns: start_ms * 10_000 + index * FRAME_100NS,
+                duration_100ns: FRAME_100NS,
+                width,
+                height,
+                row_pitch: width * 4,
+                bgra: Arc::new(vec![index as u8; (width * height * 4) as usize]),
+                nv12: None,
+            };
+            while !encoder.submit(frame()).unwrap() {
+                thread::sleep(Duration::from_millis(1));
+            }
+        }
+        buffer.start_recording();
+        for event in encoder.stop_and_drain().unwrap() {
+            if let EncoderEvent::Gop {
+                start_ms,
+                duration_ms,
+                payload,
+            } = event
+            {
+                buffer
+                    .push_segment(start_ms, duration_ms, true, payload)
+                    .unwrap();
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the Windows software H.264 encoder"]
+    fn a_new_video_size_splits_the_clip_and_nothing_else_does() {
+        let mut buffer = CircularBuffer::new(BufferLimits {
+            retention_ms: 60_000,
+            memory_bytes: 64 * 1024 * 1024,
+            disk_bytes: 64 * 1024 * 1024,
+        })
+        .unwrap();
+        record(&mut buffer, (1_280, 720), 0, 2);
+        record(&mut buffer, (1_280, 720), 4_000, 2);
+        record(&mut buffer, (854, 480), 7_000, 2);
+
+        let origin_100ns = 50_000_000;
+        let sound = (0..90)
+            .map(|index| AudioChunk::new(origin_100ns + index * 1_000_000, vec![0.1; 9_600]))
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let job = |start_ms: u64, end_ms: u64| {
+            let at = |ms: u64| origin_100ns + (ms * 10_000) as i64;
+            let sound = AudioSnapshot {
+                requested_start_100ns: at(0),
+                requested_end_100ns: at(9_000),
+                timeline_generation: 0,
+                chunks: Vec::clone(&sound),
+            };
+            SaveJob {
+                snapshot: buffer.snapshot_range(start_ms, end_ms).unwrap(),
+                system_audio: sound.part(at(start_ms), at(end_ms)),
+                microphone_audio: None,
+                system_audio_volume_percent: 100,
+                microphone_volume_percent: 100,
+                output_path: folder.path().join("clip.mp4"),
+            }
+        };
+        let save = |job: SaveJob| -> Vec<(String, u64, bool)> {
+            job.split_by_format()
+                .into_iter()
+                .map(|part| {
+                    let (report, _) = part.save(None).unwrap();
+                    println!("{report:?}");
+                    let name = report.output_path.file_name().unwrap();
+                    let name = name.to_string_lossy().into_owned();
+                    (name, report.duration_ms, report.audio_samples > 0)
+                })
+                .collect()
+        };
+
+        // The interruption between the first two stays inside one clip.
+        assert_eq!(
+            save(job(500, 5_900)),
+            [("clip.mp4".to_owned(), 5_400, true)]
+        );
+        assert_eq!(
+            save(job(500, 8_500)),
+            [
+                ("clip (001).mp4".to_owned(), 6_500, true),
+                ("clip (002).mp4".to_owned(), 1_500, true),
+            ]
+        );
+        // Half a second of the other monitor is not worth a file.
+        assert_eq!(
+            save(job(500, 7_500)),
+            [("clip (003).mp4".to_owned(), 6_500, true)]
+        );
+    }
 
     #[test]
     fn first_clip_uses_the_full_configured_replay_window() {

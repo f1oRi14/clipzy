@@ -444,7 +444,9 @@ struct RollingBufferCapture {
     stats: Arc<CaptureStats>,
     warp_device: bool,
     session_started: Instant,
-    first_frame_timestamp_100ns: Option<i64>,
+    /// Time zero of the video. A new session continues the timeline of the
+    /// previous one.
+    timeline_origin_100ns: Option<i64>,
     source_cadence: SourceCadenceStats,
     timestamp_smoother: SourceTimestampSmoother,
     frame_pacer: CaptureFramePacer,
@@ -639,8 +641,7 @@ impl RollingBufferCapture {
             self.readback_frames_dropped += readback.discard_pending_frames();
         }
 
-        // Its last images are lost on purpose: a clip cannot mix the output of two
-        // encoders.
+        // The images inside the old encoder are lost. The replay keeps the rest.
         let failed_encoder = std::mem::replace(&mut self.encoder, replacement);
         drop(failed_encoder);
         // The old encoder is gone and nothing uses its surfaces any more.
@@ -648,11 +649,9 @@ impl RollingBufferCapture {
         self.gpu_surface_enabled = false;
         self.gpu_surfaces = None;
         self.gpu_pool_ledger = None;
-        self.buffer.lock().clear();
+        self.buffer.lock().start_recording();
 
-        // The new encoder starts a new timeline.
         self.session_started = Instant::now();
-        self.first_frame_timestamp_100ns = None;
         self.source_cadence = SourceCadenceStats::default();
         self.timestamp_smoother = SourceTimestampSmoother::default();
         self.frame_pacer = CaptureFramePacer::default();
@@ -687,13 +686,12 @@ impl RollingBufferCapture {
     /// The timeline starts at the first image that reaches the encoder. Copies
     /// through system memory arrive late, so it is not always the newest one.
     fn encoder_timeline_origin_candidate(&self, source_timestamp_100ns: i64) -> i64 {
-        self.first_frame_timestamp_100ns
-            .unwrap_or(source_timestamp_100ns)
+        self.timeline_origin_100ns.unwrap_or(source_timestamp_100ns)
     }
 
     fn commit_encoder_timeline_origin(&mut self, source_timestamp_100ns: i64) {
         let origin = *self
-            .first_frame_timestamp_100ns
+            .timeline_origin_100ns
             .get_or_insert(source_timestamp_100ns);
         self.buffer.lock().set_timeline_origin_100ns(origin);
     }
@@ -1261,11 +1259,16 @@ impl GraphicsCaptureApiHandler for RollingBufferCapture {
                 encoder_selection,
             )?
         };
+        let timeline_origin_100ns = {
+            let mut buffer = flags.buffer.lock();
+            buffer.start_recording();
+            buffer.timeline_origin_100ns()
+        };
         Ok(Self {
             stats: flags.stats,
             warp_device,
             session_started: Instant::now(),
-            first_frame_timestamp_100ns: None,
+            timeline_origin_100ns,
             source_cadence: SourceCadenceStats::default(),
             timestamp_smoother: SourceTimestampSmoother::default(),
             frame_pacer: CaptureFramePacer::default(),

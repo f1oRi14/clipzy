@@ -118,8 +118,13 @@ pub fn encode_segment(segment: &H264Segment) -> Result<Vec<u8>, String> {
     Ok(output)
 }
 
-pub fn decode_segment(bytes: &[u8]) -> Result<H264Segment, String> {
-    let mut cursor = Cursor::new(bytes);
+/// Reads only the format, without the images.
+pub fn segment_format(bytes: &[u8]) -> Result<H264Format, String> {
+    read_header(&mut Cursor::new(bytes)).map(|(format, _)| format)
+}
+
+/// Returns the format and the number of samples that follow.
+fn read_header(cursor: &mut Cursor<'_>) -> Result<(H264Format, usize), String> {
     if cursor.take(8)? != MAGIC {
         return Err("Rolling-buffer payload is not a clipzy H.264 GOP".to_owned());
     }
@@ -146,7 +151,21 @@ pub fn decode_segment(bytes: &[u8]) -> Result<H264Segment, String> {
         return Err("H.264 GOP contains an invalid sample count".to_owned());
     }
 
-    let sequence_header = cursor.take(sequence_header_len)?.to_vec();
+    let format = H264Format {
+        width,
+        height,
+        frame_rate,
+        bitrate,
+        profile,
+        level,
+        sequence_header: cursor.take(sequence_header_len)?.to_vec(),
+    };
+    Ok((format, sample_count))
+}
+
+pub fn decode_segment(bytes: &[u8]) -> Result<H264Segment, String> {
+    let mut cursor = Cursor::new(bytes);
+    let (format, sample_count) = read_header(&mut cursor)?;
     let mut samples = Vec::with_capacity(sample_count);
     let mut previous_pts = None;
     for _ in 0..sample_count {
@@ -175,18 +194,7 @@ pub fn decode_segment(bytes: &[u8]) -> Result<H264Segment, String> {
         return Err("H.264 GOP does not begin with a keyframe".to_owned());
     }
 
-    Ok(H264Segment {
-        format: H264Format {
-            width,
-            height,
-            frame_rate,
-            bitrate,
-            profile,
-            level,
-            sequence_header,
-        },
-        samples,
-    })
+    Ok(H264Segment { format, samples })
 }
 
 fn put_u32(target: &mut Vec<u8>, value: u32) {
@@ -270,6 +278,7 @@ mod tests {
         let original = sample_segment();
         let encoded = encode_segment(&original).unwrap();
         assert_eq!(decode_segment(&encoded).unwrap(), original);
+        assert_eq!(segment_format(&encoded).unwrap(), original.format);
     }
 
     #[test]

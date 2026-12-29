@@ -35,7 +35,7 @@ encoded again, so it takes a moment and does not lose quality.
   that share a texture. Merging them stalls capture when the graphics card is busy.
 - **Encoder.** The first choice reads surfaces directly from the graphics card. If
   it fails, clipzy sends images through system memory, and last it uses the software
-  encoder. A change of encoder empties the replay, because one clip cannot mix two.
+  encoder.
 - **Surfaces.** A pool surface returns only when its output came out and the encoder
   released the image. AMD encoders keep images after their output.
 - **Still screens.** Windows sends no images when nothing moves. clipzy repeats the
@@ -49,8 +49,11 @@ encoded again, so it takes a moment and does not lose quality.
   software encoder does heavy work and must not do this.
 - **Memory.** Up to 256 MB of video stay in RAM and older video goes to `%TEMP%`. If
   that disk is full, the oldest video is dropped.
-- **Restarts.** Restarting capture loses the replay. Only a change of main monitor,
-  sleep, an error or a capture setting does it, not a change of resolution.
+- **Restarts.** After an error or a change of main monitor, capture starts again and
+  continues the same timeline. A clip covers up to 10 seconds of interruption with
+  the last image. If the size or the encoder changed, each part is a clip of its own,
+  because one MP4 cannot mix them. Sleep and changes of the capture settings empty
+  the replay. A change of resolution does not restart anything.
 
 ## Publishing a version
 

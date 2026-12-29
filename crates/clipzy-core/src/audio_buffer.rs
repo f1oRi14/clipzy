@@ -69,6 +69,51 @@ impl AudioSnapshot {
     pub fn is_empty(&self) -> bool {
         self.chunks.is_empty()
     }
+
+    /// The sound between two moments, or `None` if there is none.
+    pub fn part(&self, start_100ns: i64, end_100ns: i64) -> Option<Self> {
+        let chunks = chunks_in_range(&self.chunks, start_100ns, end_100ns);
+        (!chunks.is_empty()).then_some(Self {
+            requested_start_100ns: start_100ns,
+            requested_end_100ns: end_100ns,
+            timeline_generation: self.timeline_generation,
+            chunks,
+        })
+    }
+}
+
+fn chunks_in_range<'a>(
+    chunks: impl IntoIterator<Item = &'a AudioChunk>,
+    start_100ns: i64,
+    end_100ns: i64,
+) -> Vec<AudioChunk> {
+    let mut selected = Vec::new();
+    for chunk in chunks {
+        let overlap_start = chunk.start_100ns.max(start_100ns);
+        let overlap_end = chunk.end_100ns().min(end_100ns);
+        if overlap_end <= overlap_start {
+            continue;
+        }
+
+        // Round the start up and the end down to sample boundaries. This never
+        // emits samples outside the requested presentation interval.
+        let first_frame =
+            hns_to_frames_ceil((overlap_start - chunk.start_100ns) as u64).min(chunk.frame_count());
+        let end_frame =
+            hns_to_frames_floor((overlap_end - chunk.start_100ns) as u64).min(chunk.frame_count());
+        if end_frame <= first_frame {
+            continue;
+        }
+
+        selected.push(AudioChunk {
+            start_100ns: chunk
+                .start_100ns
+                .saturating_add(frames_to_100ns(first_frame) as i64),
+            samples: chunk.samples[first_frame * AUDIO_CHANNELS..end_frame * AUDIO_CHANNELS]
+                .to_vec(),
+        });
+    }
+    selected
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -190,36 +235,7 @@ impl AudioBuffer {
             return Err(AudioBufferError::InvalidRange);
         }
 
-        let mut selected = Vec::new();
-        for chunk in &self.chunks {
-            let overlap_start = chunk.start_100ns.max(requested_start_100ns);
-            let overlap_end = chunk.end_100ns().min(requested_end_100ns);
-            if overlap_end <= overlap_start {
-                continue;
-            }
-
-            // Round the start up and the end down to sample boundaries. This
-            // never emits samples outside the requested presentation interval.
-            let first_frame = hns_to_frames_ceil((overlap_start - chunk.start_100ns) as u64)
-                .min(chunk.frame_count());
-            let end_frame = hns_to_frames_floor((overlap_end - chunk.start_100ns) as u64)
-                .min(chunk.frame_count());
-
-            if end_frame <= first_frame {
-                continue;
-            }
-
-            let first_sample = first_frame * AUDIO_CHANNELS;
-            let end_sample = end_frame * AUDIO_CHANNELS;
-            let start = chunk
-                .start_100ns
-                .saturating_add(frames_to_100ns(first_frame) as i64);
-            selected.push(AudioChunk {
-                start_100ns: start,
-                samples: chunk.samples[first_sample..end_sample].to_vec(),
-            });
-        }
-
+        let selected = chunks_in_range(&self.chunks, requested_start_100ns, requested_end_100ns);
         if selected.is_empty() {
             return Err(AudioBufferError::NoAudioInRange);
         }
@@ -396,6 +412,11 @@ mod tests {
         assert_eq!(snapshot.sample_frames(), 24_000);
         assert!(snapshot.chunks[0].start_100ns >= 250 * 10_000);
         assert!(snapshot.chunks[0].end_100ns() <= 750 * 10_000);
+
+        let part = snapshot.part(500 * 10_000, 750 * 10_000).unwrap();
+        assert_eq!(part.requested_start_100ns, 500 * 10_000);
+        assert_eq!(part.sample_frames(), 12_000);
+        assert!(snapshot.part(750 * 10_000, 900 * 10_000).is_none());
     }
 
     #[test]
