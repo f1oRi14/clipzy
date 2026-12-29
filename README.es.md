@@ -1,13 +1,24 @@
+<div align="center">
+
+<img src="assets/clipzy-icon.png" width="96" alt="">
+
 # clipzy.
 
 Repetición instantánea para Windows. clipzy guarda en memoria los últimos
 momentos de tu pantalla; apretás una tecla y se convierten en un MP4.
 
-[Read in English](README.md)
+[![Release](https://img.shields.io/github/v/release/f1oRi14/clipzy?color=5fbf7f)](https://github.com/f1oRi14/clipzy/releases/latest)
+[![Build](https://github.com/f1oRi14/clipzy/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/f1oRi14/clipzy/actions/workflows/windows.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+**[Descargar para Windows](https://github.com/f1oRi14/clipzy/releases/latest)** · [Read in English](README.md)
 
 ![La ventana de clipzy](docs/screenshot.png)
 
-- Un solo `.exe` portable. Sin instalador, cuentas, publicidad ni telemetría.
+</div>
+
+- Gratis y de código abierto. Sin cuentas, publicidad ni telemetría.
+- Un solo `.exe` portable, que se actualiza cuando vos querés.
 - Gráficos NVIDIA, AMD e Intel, integrados o dedicados, y un codificador por
   software si no hay ninguno.
 - De 30 segundos a 2 minutos, hasta 1080p a 60 FPS.
@@ -20,8 +31,9 @@ Con Intel todavía no se probó.
 
 ## Uso
 
-1. Bajá el ZIP desde [Releases](https://github.com/f1oRi14/clipzy/releases/latest), extraelo y abrí `clipzy.exe`. Windows puede avisar
-   que no conoce el programa, porque no está firmado.
+1. Bajá el ZIP desde [Releases](https://github.com/f1oRi14/clipzy/releases/latest), extraelo y
+   abrí `clipzy.exe`. Windows puede avisar que no conoce el programa, porque no está
+   firmado.
 2. Esperá a ver `SCREEN CAPTURE ACTIVE`.
 3. Apretá `F8` para guardar un clip. La tecla, la carpeta y lo demás se cambian
    en la ventana.
@@ -47,14 +59,15 @@ Si Windows 11 dibuja un borde amarillo en la pantalla, abrí el engranaje y eleg
 
 ## Problemas
 
-Abrí un issue con tu placa de video, tu versión de Windows y el log que está en
-`%LOCALAPPDATA%\clipzy\logs`. El log puede tener tu nombre de usuario de Windows en
-las rutas y los nombres de tus dispositivos de audio. `clipzy.exe --compatibility-report` deja un reporte del hardware en la
-misma carpeta.
+[Abrí un issue](https://github.com/f1oRi14/clipzy/issues/new/choose) con tu placa de video, tu
+versión de Windows y el log que está en `%LOCALAPPDATA%\clipzy\logs`. El log puede tener
+tu nombre de usuario de Windows en las rutas y los nombres de tus dispositivos de audio.
+`clipzy.exe --compatibility-report` deja un reporte del hardware en la misma carpeta.
 
 ## Compilar
 
-Está en el [README en inglés](README.md#build).
+Está en el [README en inglés](README.md#build). Para colaborar, mirá
+[CONTRIBUTING.md](CONTRIBUTING.md); podés escribir en español.
 
 ## Licencia
 

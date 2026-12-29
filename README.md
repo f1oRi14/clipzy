@@ -1,13 +1,24 @@
+<div align="center">
+
+<img src="assets/clipzy-icon.png" width="96" alt="">
+
 # clipzy.
 
 Instant replay for Windows. clipzy keeps the last moments of your screen in
 memory; press a key and they become an MP4.
 
-[Leer en español](README.es.md)
+[![Release](https://img.shields.io/github/v/release/f1oRi14/clipzy?color=5fbf7f)](https://github.com/f1oRi14/clipzy/releases/latest)
+[![Build](https://github.com/f1oRi14/clipzy/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/f1oRi14/clipzy/actions/workflows/windows.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+**[Download for Windows](https://github.com/f1oRi14/clipzy/releases/latest)** · [Leer en español](README.es.md)
 
 ![The clipzy window](docs/screenshot.png)
 
-- One portable `.exe`. No installer, account, ads or telemetry.
+</div>
+
+- Free and open source. No account, ads or telemetry.
+- One portable `.exe` that updates itself when you say so.
 - NVIDIA, AMD and Intel graphics, integrated or dedicated, and a software
   encoder if there is none.
 - 30 seconds to 2 minutes, up to 1080p at 60 FPS.
@@ -20,8 +31,9 @@ graphics. Intel has not been tried yet.
 
 ## Use
 
-1. Download the ZIP from [Releases](https://github.com/f1oRi14/clipzy/releases/latest), extract it and open `clipzy.exe`. Windows may
-   warn that it does not know the program, because it is not signed.
+1. Download the ZIP from [Releases](https://github.com/f1oRi14/clipzy/releases/latest), extract
+   it and open `clipzy.exe`. Windows may warn that it does not know the program,
+   because it is not signed.
 2. Wait for `SCREEN CAPTURE ACTIVE`.
 3. Press `F8` to save a clip. The key, the folder and everything else can be
    changed in the window.
@@ -47,10 +59,10 @@ choose `Remove capture border`. The border is never part of the clips.
 
 ## Problems
 
-Open an issue with your graphics card, your Windows version and the log in
-`%LOCALAPPDATA%\clipzy\logs`. The log can contain your Windows user name in file
-paths and the names of your audio devices. `clipzy.exe --compatibility-report` writes a report of the hardware to the
-same folder.
+[Open an issue](https://github.com/f1oRi14/clipzy/issues/new/choose) with your graphics card,
+your Windows version and the log in `%LOCALAPPDATA%\clipzy\logs`. The log can contain
+your Windows user name in file paths and the names of your audio devices.
+`clipzy.exe --compatibility-report` writes a report of the hardware to the same folder.
 
 ## Build
 
@@ -65,7 +77,8 @@ cargo test -p clipzy -p clipzy-core
 The last one makes the ZIP. Some tests need a monitor, a graphics card or audio
 devices and only run with `-- --ignored --test-threads=1`.
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code is organized.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code is organized, and
+[CONTRIBUTING.md](CONTRIBUTING.md) how to help.
 
 ## License
 

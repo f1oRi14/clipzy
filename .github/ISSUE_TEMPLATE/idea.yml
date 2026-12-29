@@ -1,0 +1,11 @@
+name: Idea
+description: Una idea para clipzy. You can write in English or Spanish.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like clipzy to do?
+      description: Tell also when you would use it.
+    validations:
+      required: true
