@@ -327,7 +327,8 @@ mod tests {
             assert!(started.elapsed() < Duration::from_millis(50));
             std::thread::sleep(Duration::from_millis(500));
         }
-        assert!(!memory.engine_use().unwrap().all_programs.is_empty());
+        // Nothing may be using the graphics card, so the list can be empty.
+        assert!(memory.engine_use().is_some());
     }
 
     #[test]

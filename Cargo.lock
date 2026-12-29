@@ -718,7 +718,7 @@ dependencies = [
 
 [[package]]
 name = "clipzy"
-version = "0.1.28"
+version = "1.0.0"
 dependencies = [
  "clipzy-core",
  "parking_lot",
@@ -739,7 +739,7 @@ dependencies = [
 
 [[package]]
 name = "clipzy-core"
-version = "0.1.28"
+version = "1.0.0"
 dependencies = [
  "dirs",
  "serde",

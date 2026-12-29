@@ -626,7 +626,9 @@ impl ScreenDuplication {
             tracing::debug!(%error, "Keeping the previous mouse pointer shape");
         }
 
-        if info.LastPresentTime != 0 || self.first_image {
+        let has_image =
+            info.LastPresentTime != 0 || (self.first_image && info.AccumulatedFrames > 0);
+        if has_image {
             let screen = resource
                 .ok_or("Windows delivered a screen update without an image")?
                 .cast::<ID3D11Texture2D>()
@@ -641,6 +643,11 @@ impl ScreenDuplication {
             };
             self.first_image = false;
             return Ok(Some(self.timeline.image(timestamp)));
+        }
+        // Windows can send the pointer first, with a black image. The screen
+        // comes a few milliseconds later.
+        if self.first_image {
+            return Ok(None);
         }
         if info.LastMouseUpdateTime != 0 || info.PointerShapeBufferSize > 0 {
             let changed_at = if info.LastMouseUpdateTime != 0 {

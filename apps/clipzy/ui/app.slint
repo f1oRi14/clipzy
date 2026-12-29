@@ -668,6 +668,7 @@ export component AppWindow inherits Window {
     in property <int> audio_device_index: 0;
     // The new version, if there is one.
     in property <string> update_version: "";
+    in property <string> update_news: "";
     in-out property <bool> update_open: false;
     // Percentage of the download, or -1 while there is none.
     in property <int> update_progress: -1;
@@ -1196,7 +1197,8 @@ export component AppWindow inherits Window {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 width: 360px;
-                height: 210px;
+                property <length> news-height: root.update_news == "" ? 0px : min(news.preferred-height, 80px);
+                height: 194px + (news-height > 0px ? news-height + 14px : 0px);
                 background: #101010;
                 border-color: #343434;
                 border-width: 1px;
@@ -1227,14 +1229,38 @@ export component AppWindow inherits Window {
                     font-family: "Inter";
                     horizontal-alignment: center;
                 }
+                // Five lines at most; longer news scroll.
+                news-list := Flickable {
+                    x: 24px;
+                    y: 92px;
+                    width: parent.width - 48px;
+                    height: news-height;
+                    content-height: news.preferred-height;
+                    news := Text {
+                        width: parent.width;
+                        text: root.update_news;
+                        color: #dedede;
+                        font-size: 13px;
+                        font-family: "Inter";
+                        wrap: word-wrap;
+                    }
+                }
+                if news.preferred-height > news-height : Rectangle {
+                    x: parent.width - 13px;
+                    y: news-list.y - news-list.content-y * news-height / news.preferred-height;
+                    width: 3px;
+                    height: news-height * news-height / news.preferred-height;
+                    border-radius: 1.5px;
+                    background: #555555;
+                }
                 Text {
                     x: 24px;
-                    y: 90px;
+                    y: parent.height - 104px;
                     width: parent.width - 48px;
                     text: root.update_failed
                         ? "The update could not be installed. You can download it from the page instead."
-                        : "clipzy closes and opens again. Your clips and settings stay, but a replay that is not saved is lost.";
-                    color: root.update_failed ? #d96b6b : #dedede;
+                        : "clipzy will restart. Save your replay first.";
+                    color: root.update_failed ? #d96b6b : (root.update_news == "" ? #dedede : #a5a5a5);
                     font-size: 13px;
                     font-family: "Inter";
                     horizontal-alignment: center;

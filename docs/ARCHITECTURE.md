@@ -59,8 +59,11 @@ Change the version in `Cargo.toml`, build, make the ZIP and create a release:
 ```powershell
 cargo build --release --locked -p clipzy
 .\scripts\package.ps1
-gh release create v0.1.28 dist\clipzy-0.1.28.zip target\release\clipzy.exe
+gh release create v1.0.0 dist\clipzy-1.0.0.zip target\release\clipzy.exe --notes-file notes.md
 ```
+
+clipzy shows the lines of the notes that start with `- `. Write them in English and,
+after a `---` line, in Spanish. Keep them few and short: five lines are visible.
 
 The ZIP is for new users. Older versions install the `clipzy.exe` next to it, so a
 release without that file is not offered. Its SHA-256 comes from GitHub. Drafts and

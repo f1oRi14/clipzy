@@ -14,7 +14,7 @@ body:
     attributes:
       label: clipzy version
       description: Gear menu > About clipzy.
-      placeholder: 0.1.28
+      placeholder: 1.0.0
     validations:
       required: true
   - type: dropdown

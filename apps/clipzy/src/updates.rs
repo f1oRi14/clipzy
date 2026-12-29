@@ -15,9 +15,12 @@ use std::{
 use parking_lot::Mutex;
 use serde::Deserialize;
 use slint::ComponentHandle;
-use windows::Win32::Security::Cryptography::{
-    BCRYPT_ALG_HANDLE, BCRYPT_HASH_HANDLE, BCRYPT_SHA256_ALG_HANDLE, BCryptCreateHash,
-    BCryptDestroyHash, BCryptFinishHash, BCryptHashData,
+use windows::Win32::{
+    Globalization::GetUserDefaultUILanguage,
+    Security::Cryptography::{
+        BCRYPT_ALG_HANDLE, BCRYPT_HASH_HANDLE, BCRYPT_SHA256_ALG_HANDLE, BCryptCreateHash,
+        BCryptDestroyHash, BCryptFinishHash, BCryptHashData,
+    },
 };
 
 use crate::{AppWindow, http, windows_shell};
@@ -38,6 +41,7 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(120);
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
+    body: Option<String>,
     assets: Vec<Asset>,
 }
 
@@ -52,6 +56,8 @@ struct Asset {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Update {
     version: String,
+    /// The text of the release.
+    description: String,
     url: String,
     size: u64,
     sha256: String,
@@ -87,9 +93,12 @@ pub fn start(ui: &AppWindow) {
                     if let Some(update) = update {
                         tracing::info!(version = update.version, "There is a new version");
                         let version = update.version.clone();
+                        let news = news(&update.description, windows_is_in_spanish());
                         *found.lock() = Some(update);
-                        let _ = weak
-                            .upgrade_in_event_loop(move |ui| ui.set_update_version(version.into()));
+                        let _ = weak.upgrade_in_event_loop(move |ui| {
+                            ui.set_update_version(version.into());
+                            ui.set_update_news(news.into());
+                        });
                     }
                     CHECK_INTERVAL
                 }
@@ -157,10 +166,33 @@ fn newer_release(answer: &[u8], current: &str) -> Result<Option<Update>, String>
         .ok_or_else(|| format!("Version {version} has no SHA-256"))?;
     Ok(Some(Update {
         version: version.to_owned(),
+        description: release.body.unwrap_or_default(),
         url: program.browser_download_url,
         size: program.size,
         sha256: sha256.to_ascii_lowercase(),
     }))
+}
+
+/// The list of changes in the text of a release. It is in English first and,
+/// after a `---` line, in Spanish.
+fn news(description: &str, spanish: bool) -> String {
+    let mut languages = description.split("---").map(|text| {
+        let changes = text.lines().filter_map(|line| line.strip_prefix("- "));
+        changes
+            .map(|change| format!("•  {}", change.trim().replace(['*', '`'], "")))
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
+    let english = languages.next().unwrap_or_default();
+    let translated = languages.next().filter(|text| spanish && !text.is_empty());
+    translated.unwrap_or(english)
+}
+
+fn windows_is_in_spanish() -> bool {
+    const PRIMARY_LANGUAGE: u16 = 0x3ff;
+    const SPANISH: u16 = 0x0a;
+    let language = unsafe { GetUserDefaultUILanguage() };
+    language & PRIMARY_LANGUAGE == SPANISH
 }
 
 fn version_number(version: &str) -> Option<[u32; 3]> {
@@ -317,7 +349,7 @@ mod tests {
         };
         assert_eq!(found("v0.1.29", "0.1.28").as_deref(), Some("0.1.29"));
         assert_eq!(found("0.1.100", "0.1.99").as_deref(), Some("0.1.100"));
-        assert_eq!(found("v1.0.0", "0.9.9").as_deref(), Some("1.0.0"));
+        assert_eq!(found("v1.0.0", "0.1.28").as_deref(), Some("1.0.0"));
         assert_eq!(found("v0.1.28", "0.1.28"), None);
         assert_eq!(found("v0.1.9", "0.1.28"), None);
     }
@@ -337,12 +369,24 @@ mod tests {
     }
 
     #[test]
+    fn news_are_shown_in_the_language_of_windows() {
+        let description = "Hello.\r\n\r\n- **New** `F9` key.\r\n- Less memory.\r\n\r\n\
+            **New here?** Download it.\r\n\r\n---\r\n\r\n- Tecla nueva.\r\n";
+        assert_eq!(news(description, false), "•  New F9 key.\n•  Less memory.");
+        assert_eq!(news(description, true), "•  Tecla nueva.");
+        assert_eq!(news("- Only English.", true), "•  Only English.");
+        assert_eq!(news("No list", true), "");
+        assert_eq!(news("", false), "");
+    }
+
+    #[test]
     fn a_damaged_download_leaves_the_program_as_it_was() {
         let folder = tempfile::tempdir().unwrap();
         let program = folder.path().join("clipzy.exe");
         fs::write(&program, "old").unwrap();
         let update = |url| Update {
             version: "0.1.29".to_owned(),
+            description: String::new(),
             url,
             size: 3,
             sha256: ABC_SHA256.to_owned(),
