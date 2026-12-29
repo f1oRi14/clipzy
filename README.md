@@ -1,0 +1,75 @@
+# clipzy.
+
+Instant replay for Windows. clipzy keeps the last moments of your screen in
+memory; press a key and they become an MP4.
+
+[Leer en español](README.es.md)
+
+![The clipzy window](docs/screenshot.png)
+
+- One portable `.exe`. No installer, account, ads or telemetry.
+- NVIDIA, AMD and Intel graphics, integrated or dedicated, and a software
+  encoder if there is none.
+- 30 seconds to 2 minutes, up to 1080p at 60 FPS.
+- PC audio and microphone, each with its own device and volume.
+- If the clips folder is full or unplugged, the clip goes to the desktop.
+
+It needs Windows 10 or 11, 64-bit. Windows N also needs the Media Feature Pack.
+So far it has been tried on a handful of PCs, mostly with NVIDIA and AMD
+graphics. Intel has not been tried yet.
+
+## Use
+
+1. Download the ZIP from [Releases](https://github.com/f1oRi14/clipzy/releases/latest), extract it and open `clipzy.exe`. Windows may
+   warn that it does not know the program, because it is not signed.
+2. Wait for `SCREEN CAPTURE ACTIVE`.
+3. Press `F8` to save a clip. The key, the folder and everything else can be
+   changed in the window.
+
+If a clip has no sound, look at the names next to `PC AUDIO` and `MICROPHONE`:
+they are the devices that clipzy records. Click them to choose others. This
+happens when Windows uses one device by default and the game uses another.
+
+The first time, clipzy takes the default devices of Windows. After that only you
+change them: plugging in a controller does not. If a chosen device is unplugged,
+clipzy records the default one until it is back.
+
+clipzy records the main monitor. Closing the window leaves it in the tray, next
+to the clock.
+
+A green arrow in the top-left corner means that there is a new version. Click it to
+install it: clipzy downloads it, closes and opens again. To know this, clipzy asks
+GitHub for the latest version when it starts and every six hours. It sends nothing
+about you or your clips, and installs nothing until you click.
+
+If Windows 11 draws a yellow border around the screen, open the gear menu and
+choose `Remove capture border`. The border is never part of the clips.
+
+## Problems
+
+Open an issue with your graphics card, your Windows version and the log in
+`%LOCALAPPDATA%\clipzy\logs`. The log can contain your Windows user name in file
+paths and the names of your audio devices. `clipzy.exe --compatibility-report` writes a report of the hardware to the
+same folder.
+
+## Build
+
+With [Rust](https://rustup.rs) and the Visual Studio C++ build tools:
+
+```powershell
+cargo build --release -p clipzy
+cargo test -p clipzy -p clipzy-core
+.\scripts\package.ps1
+```
+
+The last one makes the ZIP. Some tests need a monitor, a graphics card or audio
+devices and only run with `-- --ignored --test-threads=1`.
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code is organized.
+
+## License
+
+[MIT](LICENSE). The libraries and fonts have their own licenses, listed in
+[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). The window uses
+[Slint](https://slint.dev) under its royalty-free license, which asks to keep the
+Slint logo in the About card.

@@ -1,0 +1,1422 @@
+import "../../../assets/fonts/Inter-Regular.otf";
+import "../../../assets/fonts/Inter-Medium.otf";
+import "../../../assets/fonts/Inter-SemiBold.otf";
+import "../../../assets/fonts/Inter-Bold.otf";
+import "../../../assets/fonts/InterDisplay-Medium.otf";
+import "../../../assets/fonts/InterDisplay-SemiBold.otf";
+import "../../../assets/fonts/InterDisplay-Bold.otf";
+import "../../../assets/fonts/Prompt-Bold.ttf";
+import { AboutSlint, Palette } from "std-widgets.slint";
+
+// clipzy — compact monochrome settings UI.
+component Panel inherits Rectangle {
+    in property <string> heading;
+    in property <bool> center-content: false;
+    in property <length> vertical-padding: 10px;
+    background: #101010;
+    border-color: #252525;
+    border-width: 1px;
+    border-radius: 15px;
+
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: root.vertical-padding;
+        padding-bottom: root.vertical-padding;
+        spacing: 6px;
+        alignment: root.center-content ? center : start;
+        if root.heading != "" : Text {
+            text: root.heading;
+            color: #a5a5a5;
+            font-size: 14px;
+            font-weight: 600;
+            font-family: "Inter Display";
+            height: 22px;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+        @children
+    }
+}
+
+component DropdownField inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> selected-index: 0;
+    callback selected(string);
+
+    height: 38px;
+    background: #171717;
+    border-color: popup.is-open ? #eeeeee : #303030;
+    border-width: 1px;
+    border-radius: 10px;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        // Symmetric space matching the menu glyph keeps the selected value
+        // centered in the full dropdown, not merely in the remaining space.
+        Rectangle {
+            width: 12px;
+            height: 12px;
+            background: transparent;
+        }
+        Text {
+            text: root.options[root.selected-index];
+            color: #f2f2f2;
+            font-size: 16px;
+            font-weight: 500;
+            font-family: "Inter";
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Rectangle { width: 12px; height: 2px; border-radius: 1px; background: #bcbcbc; }
+            Rectangle { width: 8px; height: 2px; border-radius: 1px; background: #bcbcbc; }
+            Rectangle { width: 12px; height: 2px; border-radius: 1px; background: #bcbcbc; }
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0px;
+        y: root.height + 5px;
+        width: root.width;
+        height: root.options.length * 40px + 12px;
+        close-policy: close-on-click;
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #141414;
+            border-color: #343434;
+            border-width: 1px;
+            border-radius: 11px;
+
+            VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+                for option[index] in root.options: Rectangle {
+                    horizontal-stretch: 1;
+                    height: 36px;
+                    border-radius: 8px;
+                    background: root.selected-index == index ? #f0f0f0 : (option-touch.has-hover ? #252525 : #141414);
+
+                    Text {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        text: option;
+                        color: root.selected-index == index ? #090909 : #dedede;
+                        font-size: 15px;
+                        font-weight: 500;
+                        font-family: "Inter";
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+
+                    option-touch := TouchArea {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => {
+                            root.selected-index = index;
+                            root.selected(option);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            if (popup.is-open) {
+                popup.close();
+            } else {
+                popup.show();
+            }
+        }
+    }
+}
+
+// Shared geometry rule for both sliders:
+// the track starts at 6px, the cursor is centered on the track,
+// and the active fill always grows from the left edge to the cursor.
+component VolumeSlider inherits Rectangle {
+    in-out property <float> value: 100;
+    callback released(float);
+    height: 24px;
+    background: transparent;
+
+    Rectangle {
+        x: 6px;
+        y: root.height / 2 - 2px;
+        width: root.width - 12px;
+        height: 4px;
+        border-radius: 2px;
+        background: #303030;
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width * root.value / 100;
+            height: parent.height;
+            border-radius: 2px;
+            background: #f2f2f2;
+        }
+    }
+
+    handle := Rectangle {
+        x: (root.width - 12px) * root.value / 100;
+        y: root.height / 2 - 6px;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: #ffffff;
+        border-color: #ffffff;
+        border-width: 1px;
+    }
+
+    touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+
+        // Preserve the exact point where the user grabbed the thumb. Using the
+        // pointer's absolute x-coordinate alone shifts the result when the user
+        // grabs the left or right edge of the thumb (for example, 100% can become 96%).
+        property <length> grab-offset: 0px;
+
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                if (touch.mouse-x >= handle.x && touch.mouse-x <= handle.x + handle.width) {
+                    self.grab-offset = touch.mouse-x - (handle.x + handle.width / 2);
+                } else {
+                    // Clicking the track jumps to the clicked percentage. Subsequent
+                    // movement follows the pointer without an initial position jump.
+                    self.grab-offset = 0px;
+                    root.value = max(0, min(100, 100 * (touch.mouse-x - 6px) / (touch.width - 12px)));
+                }
+            } else if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
+                // Persist once, after the final pointer position is known.
+                root.released(root.value);
+            } else if (event.kind == PointerEventKind.cancel) {
+                root.released(root.value);
+            }
+        }
+
+        moved => {
+            if (touch.pressed) {
+                // Convert the current pointer position back to the thumb center,
+                // compensating for where inside the thumb it was grabbed.
+                let thumb-center-x = touch.mouse-x - self.grab-offset;
+                if (thumb-center-x <= 12px) {
+                    root.value = 0;
+                } else if (thumb-center-x >= touch.width - 12px) {
+                    root.value = 100;
+                } else {
+                    root.value = max(0, min(100, 100 * (thumb-center-x - 6px) / (touch.width - 12px)));
+                }
+            }
+        }
+    }
+}
+
+component DurationSlider inherits Rectangle {
+    in-out property <int> value: 60;
+    callback released(int);
+    height: 62px;
+    background: transparent;
+
+    // Up to 55 s the value is shown in seconds; from 60 s it is shown as
+    // minutes (1 MIN, 1:05 MIN ... 2 MIN).
+    pure function format-duration(seconds: int) -> string {
+        if (seconds < 60) { return seconds + " SEC"; }
+        if (seconds == 60) { return "1 MIN"; }
+        if (seconds >= 120) { return "2 MIN"; }
+        return "1:" + (seconds - 60 < 10 ? "0" : "") + (seconds - 60) + " MIN";
+    }
+
+    VerticalLayout {
+        spacing: 2px;
+
+        Text {
+            text: root.format-duration(root.value);
+            color: #f2f2f2;
+            font-size: 16px;
+            font-weight: 600;
+            font-family: "Inter Display";
+            height: 22px;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+
+        Rectangle {
+            height: 20px;
+            background: transparent;
+
+            Rectangle {
+                x: 6px;
+                y: 8px;
+                width: root.width - 12px;
+                height: 4px;
+                border-radius: 2px;
+                background: #303030;
+
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width * (root.value - 30) / 90;
+                    height: parent.height;
+                    border-radius: 2px;
+                    background: #f2f2f2;
+                }
+            }
+
+            handle := Rectangle {
+                x: (root.width - 12px) * (root.value - 30) / 90;
+                y: 4px;
+                width: 12px;
+                height: 12px;
+                border-radius: 6px;
+                background: #ffffff;
+                border-color: #ffffff;
+                border-width: 1px;
+            }
+
+            duration-touch := TouchArea {
+                width: parent.width;
+                height: parent.height;
+
+                // Keep the grab point stable, so dragging from either edge of
+                // the thumb can still reach the exact 30s and 120s endpoints.
+                property <length> grab-offset: 0px;
+
+                pointer-event(event) => {
+                    if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                        if (duration-touch.mouse-x >= handle.x && duration-touch.mouse-x <= handle.x + handle.width) {
+                            self.grab-offset = duration-touch.mouse-x - (handle.x + handle.width / 2);
+                        } else {
+                            self.grab-offset = 0px;
+                            if (duration-touch.mouse-x <= 6px) {
+                                root.value = 30;
+                            } else if (duration-touch.mouse-x >= duration-touch.width - 6px) {
+                                root.value = 120;
+                            } else {
+                                root.value = 30 + 5 * Math.round(18 * ((duration-touch.mouse-x - 6px) / (duration-touch.width - 12px)));
+                            }
+                        }
+                    } else if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
+                        root.released(root.value);
+                    } else if (event.kind == PointerEventKind.cancel) {
+                        root.released(root.value);
+                    }
+                }
+
+                moved => {
+                    if (duration-touch.pressed) {
+                        let thumb-center-x = duration-touch.mouse-x - self.grab-offset;
+                        if (thumb-center-x <= 6px) {
+                            root.value = 30;
+                        } else if (thumb-center-x >= duration-touch.width - 6px) {
+                            root.value = 120;
+                        } else {
+                            root.value = 30 + 5 * Math.round(18 * ((thumb-center-x - 6px) / (duration-touch.width - 12px)));
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            height: 14px;
+            Text {
+                text: "30 SEC";
+                color: #898989;
+                font-size: 11px;
+                font-family: "Inter";
+                vertical-alignment: center;
+                horizontal-alignment: left;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: "2 MIN";
+                color: #898989;
+                font-size: 11px;
+                font-family: "Inter";
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                horizontal-stretch: 1;
+            }
+        }
+    }
+}
+
+// The list of audio devices that is open.
+export enum AudioMenu { closed, pc-audio, microphone }
+
+component VolumeControl inherits Rectangle {
+    in property <string> heading;
+    // What this source records now. Clicking the names opens the list.
+    in property <string> device;
+    in-out property <float> value: 100;
+    callback released(float);
+    callback device-clicked();
+    height: 54px;
+    background: transparent;
+
+    VerticalLayout {
+        spacing: 4px;
+        HorizontalLayout {
+            height: 22px;
+            spacing: 0px;
+            // The left spacer mirrors the fixed percentage column on the right.
+            // This keeps PC AUDIO / MICROPHONE centered even when the value changes.
+            Rectangle {
+                width: 48px;
+                height: 22px;
+                background: transparent;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    Text {
+                        text: root.heading;
+                        color: device-touch.has-hover ? #f2f2f2 : #a5a5a5;
+                        font-size: 14px;
+                        font-weight: 600;
+                        font-family: "Inter Display";
+                        vertical-alignment: center;
+                        horizontal-stretch: 0;
+                    }
+                    Text {
+                        text: root.device;
+                        color: device-touch.has-hover ? #c7c7c7 : #6f6f6f;
+                        font-size: 13px;
+                        font-weight: 500;
+                        font-family: "Inter";
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Rectangle { width: 10px; height: 1.5px; border-radius: 0.75px; background: device-touch.has-hover ? #f2f2f2 : #8a8a8a; }
+                        Rectangle { width: 6px; height: 1.5px; border-radius: 0.75px; background: device-touch.has-hover ? #f2f2f2 : #8a8a8a; }
+                        Rectangle { width: 10px; height: 1.5px; border-radius: 0.75px; background: device-touch.has-hover ? #f2f2f2 : #8a8a8a; }
+                    }
+                }
+                device-touch := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => { root.device-clicked(); }
+                }
+            }
+            Text {
+                text: root.value.to-fixed(0) + "%";
+                color: #f4f4f4;
+                width: 48px;
+                font-size: 14px;
+                font-weight: 600;
+                font-family: "Inter";
+                vertical-alignment: center;
+                horizontal-alignment: right;
+            }
+        }
+        VolumeSlider {
+            horizontal-stretch: 1;
+            value <=> root.value;
+            released(value) => { root.released(value); }
+        }
+    }
+}
+
+component HotkeySelector inherits Rectangle {
+    in-out property <string> hotkey: "F8";
+    in-out property <string> capture_status: "SCREEN CAPTURE NOT CONNECTED";
+    in-out property <bool> recording: false;
+    callback captured(string);
+    callback cancelled();
+
+    width: root.recording ? 46px : max(46px, root.hotkey.character-count * 7px + 22px);
+    height: 30px;
+    background: #151515;
+    border-color: root.recording ? #f0f0f0 : keycap-touch.has-hover ? #555555 : #343434;
+    border-width: 1px;
+    border-radius: 8px;
+
+    function display-key(key: string) -> string {
+        if (key == Key.F1) { return "F1"; }
+        if (key == Key.F2) { return "F2"; }
+        if (key == Key.F3) { return "F3"; }
+        if (key == Key.F4) { return "F4"; }
+        if (key == Key.F5) { return "F5"; }
+        if (key == Key.F6) { return "F6"; }
+        if (key == Key.F7) { return "F7"; }
+        if (key == Key.F8) { return "F8"; }
+        if (key == Key.F9) { return "F9"; }
+        if (key == Key.F10) { return "F10"; }
+        if (key == Key.F11) { return "F11"; }
+        if (key == Key.F12) { return "F12"; }
+        if (key == Key.F13) { return "F13"; }
+        if (key == Key.F14) { return "F14"; }
+        if (key == Key.F15) { return "F15"; }
+        if (key == Key.F16) { return "F16"; }
+        if (key == Key.F17) { return "F17"; }
+        if (key == Key.F18) { return "F18"; }
+        if (key == Key.F19) { return "F19"; }
+        if (key == Key.F20) { return "F20"; }
+        if (key == Key.F21) { return "F21"; }
+        if (key == Key.F22) { return "F22"; }
+        if (key == Key.F23) { return "F23"; }
+        if (key == Key.F24) { return "F24"; }
+        if (key == Key.Space) { return "SPACE"; }
+        if (key == Key.Return) { return "ENTER"; }
+        if (key == Key.Tab) { return "TAB"; }
+        if (key == Key.Backspace) { return "BACKSPACE"; }
+        if (key == Key.Delete) { return "DELETE"; }
+        if (key == Key.Insert) { return "INSERT"; }
+        if (key == Key.Home) { return "HOME"; }
+        if (key == Key.End) { return "END"; }
+        if (key == Key.PageUp) { return "PAGE UP"; }
+        if (key == Key.PageDown) { return "PAGE DOWN"; }
+        if (key == Key.UpArrow) { return "UP"; }
+        if (key == Key.DownArrow) { return "DOWN"; }
+        if (key == Key.LeftArrow) { return "LEFT"; }
+        if (key == Key.RightArrow) { return "RIGHT"; }
+        if (key == Key.CapsLock) { return "CAPS LOCK"; }
+        if (key == Key.ScrollLock) { return "SCROLL LOCK"; }
+        if (key == Key.Pause) { return "PAUSE"; }
+        if (key == Key.SysReq) { return "SYSREQ"; }
+        if (key == Key.Stop) { return "STOP"; }
+        if (key == Key.Menu) { return "MENU"; }
+        if (key == Key.Back) { return "BACK"; }
+        if (key == Key.Backtab) { return "BACKTAB"; }
+        return key.to-uppercase();
+    }
+
+    capture-scope := FocusScope {
+        width: parent.width;
+        height: parent.height;
+
+        key-pressed(event) => {
+            if (!root.recording) {
+                reject
+            } else if (event.text == Key.Escape) {
+                root.recording = false;
+                capture-scope.clear-focus();
+                root.cancelled();
+                accept
+            } else if (event.repeat) {
+                accept
+            } else if (event.text == Key.Control || event.text == Key.ControlR
+                       || event.text == Key.Alt || event.text == Key.AltGr
+                       || event.text == Key.Shift || event.text == Key.ShiftR
+                       || event.text == Key.Meta || event.text == Key.MetaR) {
+                // Modifier keys are collected; the shortcut is committed when
+                // the non-modifier key is pressed.
+                accept
+            } else {
+                let key-name = root.display-key(event.text);
+                let modifiers = (event.modifiers.control ? "CTRL + " : "")
+                    + (event.modifiers.alt ? "ALT + " : "")
+                    + (event.modifiers.shift ? "SHIFT + " : "")
+                    + (event.modifiers.meta ? "WIN + " : "");
+                if (key-name != "") {
+                    root.hotkey = modifiers + key-name;
+                    root.recording = false;
+                    capture-scope.clear-focus();
+                    root.captured(root.hotkey);
+                }
+                accept
+            }
+        }
+
+        focus-lost(reason) => {
+            if (root.recording) {
+                root.recording = false;
+                root.cancelled();
+            }
+        }
+
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: transparent;
+        }
+
+        Text {
+            text: root.recording ? "..." : root.hotkey;
+            color: root.recording ? #ffffff : #e7e7e7;
+            font-size: 12px;
+            font-weight: 600;
+            font-family: "Inter Display";
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            width: parent.width;
+            height: parent.height;
+        }
+
+        keycap-touch := TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => {
+                if (root.recording) {
+                    root.recording = false;
+                    capture-scope.clear-focus();
+                    root.cancelled();
+                } else {
+                    root.recording = true;
+                    capture-scope.focus();
+                }
+            }
+        }
+    }
+}
+
+// A menu row with a label and a small on/off switch.
+component MenuSwitchRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> checked;
+    callback toggled();
+    height: 36px;
+    border-radius: 8px;
+    background: row-touch.has-hover ? #252525 : #141414;
+
+    Text {
+        text: root.label;
+        x: 12px;
+        width: parent.width - 66px;
+        height: parent.height;
+        color: #dedede;
+        font-size: 15px;
+        font-weight: 500;
+        font-family: "Inter";
+        horizontal-alignment: left;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        x: parent.width - 12px - 34px;
+        y: (parent.height - 18px) / 2;
+        width: 34px;
+        height: 18px;
+        border-radius: 9px;
+        background: root.checked ? #f4f4f4 : #2b2b2b;
+        animate background { duration: 120ms; }
+
+        Rectangle {
+            x: root.checked ? 18px : 2px;
+            y: 2px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            background: root.checked ? #090909 : #8a8a8a;
+            animate x { duration: 120ms; easing: ease-out; }
+        }
+    }
+
+    row-touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.toggled(); }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "clipzy.";
+    icon: @image-url("../../../assets/clipzy-icon.png");
+    default-font-family: "Inter";
+    default-font-size: 15px;
+    width: 520px;
+    height: 562px;
+    background: #080808;
+
+    in-out property <int> replay_seconds: 60;
+    in-out property <int> resolution_index: 2;
+    in-out property <int> fps_index: 1;
+    in-out property <float> system_volume: 100;
+    in-out property <float> microphone_volume: 100;
+    in-out property <string> save_directory: "Videos/clipzy";
+    in-out property <string> hotkey: "F8";
+    in-out property <string> capture_status: "SCREEN CAPTURE NOT CONNECTED";
+    in-out property <bool> pending_changes: false;
+    in-out property <string> settings_status: "SETTINGS UP TO DATE";
+    in property <string> app_version: "";
+    in property <string> creator_name: "";
+    in-out property <bool> menu_open: false;
+    in-out property <bool> about_open: false;
+    // The window is always dark, also when Windows uses the light theme.
+    init => { Palette.color-scheme = ColorScheme.dark; }
+    in-out property <bool> start_with_windows: false;
+    in-out property <bool> close_to_tray: true;
+    in property <bool> capture_border_blocked: false;
+    in property <bool> save_directory_unavailable: false;
+    in property <string> system_device;
+    in property <string> microphone_device;
+    in-out property <AudioMenu> audio_menu: AudioMenu.closed;
+    in property <[string]> audio_devices;
+    in property <int> audio_device_index: 0;
+    // The new version, if there is one.
+    in property <string> update_version: "";
+    in-out property <bool> update_open: false;
+    // Percentage of the download, or -1 while there is none.
+    in property <int> update_progress: -1;
+    in property <bool> update_failed: false;
+
+    callback replay_seconds_released(int);
+    callback resolution_selected(string);
+    callback fps_selected(string);
+    callback system_volume_released(float);
+    callback microphone_volume_released(float);
+    callback choose_save_directory();
+    callback hotkey_captured(string);
+    callback apply_settings();
+    callback open_clips_folder();
+    callback open_capture_border_settings();
+    callback start_with_windows_toggled(bool);
+    callback close_to_tray_toggled(bool);
+    callback audio_menu_requested(AudioMenu);
+    callback audio_device_selected(AudioMenu, int);
+    callback install_update();
+    callback open_download_page();
+
+    Rectangle {
+        background: #080808;
+        VerticalLayout {
+            padding-top: 12px;
+            padding-bottom: 10px;
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 8px;
+            alignment: start;
+
+            // Header: the wordmark. The gear sits in the top-right corner and
+            // crossfades into an X while its menu is open. The top-left corner
+            // shows a green arrow when there is a new version.
+            Rectangle {
+                height: 92px;
+                background: transparent;
+
+                Text {
+                    text: "clipzy.";
+                    color: #f7f7f7;
+                    font-size: 54px;
+                    font-weight: 700;
+                    font-family: "Prompt";
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                if root.update_version != "" : Rectangle {
+                    x: 0px;
+                    y: 2px;
+                    width: 34px;
+                    height: 34px;
+                    border-radius: 9px;
+                    background: update-touch.has-hover ? #1a1a1a : transparent;
+
+                    Path {
+                        x: 6px;
+                        y: 6px;
+                        width: 22px;
+                        height: 22px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: "M 12 3.5 L 12 15 M 6.8 10 L 12 15.2 L 17.2 10 M 4 20.5 L 20 20.5";
+                        stroke: update-touch.has-hover ? #7fdf9f : #5fbf7f;
+                        stroke-width: 2.2px;
+                        stroke-line-cap: round;
+                    }
+
+                    update-touch := TouchArea {
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => { root.update_open = true; }
+                    }
+                }
+
+                Rectangle {
+                    x: parent.width - self.width;
+                    y: 2px;
+                    width: 34px;
+                    height: 34px;
+                    border-radius: 9px;
+                    background: (gear-touch.has-hover || root.menu_open) ? #1a1a1a : transparent;
+
+                    Path {
+                        x: 6px;
+                        y: 6px;
+                        width: 22px;
+                        height: 22px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: "M 19.55 9.69 L 22.44 10.16 L 22.44 13.84 L 19.55 14.31 L 18.98 15.71 L 20.68 18.08 L 18.08 20.68 L 15.71 18.98 L 14.31 19.55 L 13.84 22.44 L 10.16 22.44 L 9.69 19.55 L 8.29 18.98 L 5.92 20.68 L 3.32 18.08 L 5.02 15.71 L 4.45 14.31 L 1.56 13.84 L 1.56 10.16 L 4.45 9.69 L 5.02 8.29 L 3.32 5.92 L 5.92 3.32 L 8.29 5.02 L 9.69 4.45 L 10.16 1.56 L 13.84 1.56 L 14.31 4.45 L 15.71 5.02 L 18.08 3.32 L 20.68 5.92 L 18.98 8.29 Z M 15.70 12.00 A 3.70 3.70 0 1 0 8.30 12.00 A 3.70 3.70 0 1 0 15.70 12.00 Z";
+                        fill: (gear-touch.has-hover || root.menu_open) ? #f2f2f2 : #9a9a9a;
+                        fill-rule: evenodd;
+                        opacity: root.menu_open ? 0 : 1;
+                        animate opacity { duration: 140ms; easing: ease-out; }
+                    }
+
+                    Path {
+                        x: 6px;
+                        y: 6px;
+                        width: 22px;
+                        height: 22px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: "M 5 5 L 19 19 M 19 5 L 5 19";
+                        stroke: #f2f2f2;
+                        stroke-width: 2px;
+                        stroke-line-cap: round;
+                        opacity: root.menu_open ? 1 : 0;
+                        animate opacity { duration: 140ms; easing: ease-out; }
+                    }
+
+                    gear-touch := TouchArea {
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => { root.menu_open = !root.menu_open; }
+                    }
+                }
+            }
+
+            // Save folder (left), a deliberately quiet folder button (middle)
+            // and the global hotkey keycap (right). APPLY SETTINGS stays the
+            // only filled button in the window.
+            Panel {
+                heading: "";
+                height: 56px;
+                vertical-padding: 0px;
+                center-content: true;
+                HorizontalLayout {
+                    // Use the full inner panel height so the path and both controls
+                    // are centered against the panel's actual vertical midpoint.
+                    height: 54px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        height: 54px;
+                        spacing: 3px;
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: root.save_directory;
+                            color: #dedede;
+                            font-size: 14px;
+                            font-family: "Inter";
+                            overflow: elide;
+                            horizontal-alignment: left;
+                        }
+                        if root.save_directory_unavailable : Text {
+                            text: "FOLDER NOT AVAILABLE";
+                            color: #d96b6b;
+                            font-size: 11px;
+                            font-weight: 600;
+                            font-family: "Inter";
+                            overflow: elide;
+                            horizontal-alignment: left;
+                        }
+                    }
+                    Rectangle {
+                        // Full-height layout slot; center the visible button inside it.
+                        width: 124px;
+                        height: 54px;
+                        background: transparent;
+                        Rectangle {
+                            y: (parent.height - 30px) / 2;
+                            width: parent.width;
+                            height: 30px;
+                            border-radius: 8px;
+                            background: folder-touch.has-hover ? #1f1f1f : #151515;
+                            border-color: folder-touch.has-hover ? #555555 : #343434;
+                            border-width: 1px;
+                            Text {
+                                text: "CHOOSE FOLDER";
+                                color: #e7e7e7;
+                                font-size: 12px;
+                                font-weight: 600;
+                                font-family: "Inter";
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                width: parent.width;
+                                height: parent.height;
+                            }
+                            folder-touch := TouchArea {
+                                width: parent.width;
+                                height: parent.height;
+                                clicked => { root.choose_save_directory(); }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        // Match the folder button's full-height slot and center
+                        // the 30px hotkey keycap within the same 54px row.
+                        width: hotkey-selector.width;
+                        height: 54px;
+                        background: transparent;
+                        hotkey-selector := HotkeySelector {
+                            y: (parent.height - self.height) / 2;
+                            hotkey <=> root.hotkey;
+                            captured(value) => { root.hotkey_captured(value); }
+                        }
+                    }
+                }
+            }
+
+            Panel {
+                heading: "";
+                height: 82px;
+                DurationSlider {
+                    horizontal-stretch: 1;
+                    value <=> root.replay_seconds;
+                    released(value) => { root.replay_seconds_released(value); }
+                }
+            }
+
+            Panel {
+                heading: "";
+                height: 52px;
+                vertical-padding: 6px;
+                center-content: true;
+                HorizontalLayout {
+                    height: 38px;
+                    spacing: 8px;
+                    DropdownField {
+                        horizontal-stretch: 1;
+                        options: ["480P", "720P", "1080P"];
+                        selected-index <=> root.resolution_index;
+                        selected(value) => { root.resolution_selected(value); }
+                    }
+                    DropdownField {
+                        horizontal-stretch: 1;
+                        options: ["30 FPS", "60 FPS"];
+                        selected-index <=> root.fps_index;
+                        selected(value) => { root.fps_selected(value); }
+                    }
+                }
+            }
+
+            Panel {
+                // Each audio slider owns its own centered section title.
+                heading: "";
+                height: 148px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 10px;
+                    VolumeControl {
+                        horizontal-stretch: 1;
+                        heading: "PC AUDIO";
+                        value <=> root.system_volume;
+                        released(value) => { root.system_volume_released(value); }
+                        device: root.system_device;
+                        device-clicked => { root.audio_menu_requested(AudioMenu.pc-audio); }
+                    }
+                    VolumeControl {
+                        horizontal-stretch: 1;
+                        heading: "MICROPHONE";
+                        value <=> root.microphone_volume;
+                        released(value) => { root.microphone_volume_released(value); }
+                        device: root.microphone_device;
+                        device-clicked => { root.audio_menu_requested(AudioMenu.microphone); }
+                    }
+                }
+            }
+
+            // Full-width primary action. Dimmed while there is nothing to apply.
+            Rectangle {
+                height: 44px;
+                background: transparent;
+                VerticalLayout {
+                    padding-left: 11px;
+                    padding-right: 11px;
+                    alignment: center;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 34px;
+                        border-radius: 9px;
+                        background: root.pending_changes
+                            ? (apply-settings-touch.has-hover ? #e2e2e2 : #f4f4f4)
+                            : #292929;
+                        Text {
+                            text: "APPLY SETTINGS";
+                            color: root.pending_changes ? #090909 : #777777;
+                            font-size: 11px;
+                            font-weight: 600;
+                            font-family: "Inter";
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            width: parent.width;
+                            height: parent.height;
+                        }
+                        apply-settings-touch := TouchArea {
+                            enabled: root.pending_changes;
+                            width: parent.width;
+                            height: parent.height;
+                            clicked => { root.apply_settings(); }
+                        }
+                    }
+                }
+            }
+
+            // Status line: colored dot + capture state. Transient messages
+            // (REPLAY SAVED, SAVE FAILED, ...) appear next to it; the neutral
+            // "up to date" / "pending" states are conveyed by APPLY SETTINGS.
+            Rectangle {
+                height: 18px;
+                background: transparent;
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 7px;
+                    Rectangle {
+                        width: 6px;
+                        background: transparent;
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: 6px;
+                            height: 6px;
+                            border-radius: 3px;
+                            background: root.capture_status == "SCREEN CAPTURE ACTIVE"
+                                ? #5fbf7f
+                                : (root.capture_status == "SCREEN CAPTURE UNAVAILABLE" ? #d96b6b : #c7a978);
+                        }
+                    }
+                    Text {
+                        text: root.capture_status;
+                        color: #a9a9a9;
+                        font-size: 12px;
+                        font-weight: 600;
+                        font-family: "Inter";
+                        vertical-alignment: center;
+                        horizontal-alignment: left;
+                    }
+                    if root.settings_status != "SETTINGS UP TO DATE" && root.settings_status != "PENDING CHANGES" : Text {
+                        text: "·  " + root.settings_status;
+                        color: #c7c7c7;
+                        font-size: 12px;
+                        font-weight: 600;
+                        font-family: "Inter";
+                        vertical-alignment: center;
+                        horizontal-alignment: left;
+                    }
+                }
+            }
+        }
+
+        // Gear menu. The scrim sits above the gear, so clicking the X (or
+        // anywhere outside the menu) closes it.
+        if root.menu_open : TouchArea {
+            width: root.width;
+            height: root.height;
+            clicked => { root.menu_open = false; }
+        }
+
+        if root.menu_open : Rectangle {
+            x: root.width - 18px - 240px;
+            y: 54px;
+            width: 240px;
+            height: root.capture_border_blocked ? 200px : 162px;
+            background: #141414;
+            border-color: #343434;
+            border-width: 1px;
+            border-radius: 11px;
+
+            VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+                Rectangle {
+                    height: 36px;
+                    border-radius: 8px;
+                    background: open-folder-touch.has-hover ? #252525 : #141414;
+                    Text {
+                        text: "Open clips folder";
+                        color: #dedede;
+                        font-size: 15px;
+                        font-weight: 500;
+                        font-family: "Inter";
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        width: parent.width;
+                        height: parent.height;
+                    }
+                    open-folder-touch := TouchArea {
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => {
+                            root.menu_open = false;
+                            root.open_clips_folder();
+                        }
+                    }
+                }
+                // Shown only while Windows denies borderless capture.
+                if root.capture_border_blocked : Rectangle {
+                    height: 36px;
+                    border-radius: 8px;
+                    background: border-settings-touch.has-hover ? #252525 : #141414;
+                    Text {
+                        text: "Remove capture border";
+                        color: #dedede;
+                        font-size: 15px;
+                        font-weight: 500;
+                        font-family: "Inter";
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        width: parent.width;
+                        height: parent.height;
+                    }
+                    border-settings-touch := TouchArea {
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => {
+                            root.menu_open = false;
+                            root.open_capture_border_settings();
+                        }
+                    }
+                }
+                MenuSwitchRow {
+                    label: "Start with Windows";
+                    checked: root.start_with_windows;
+                    toggled => { root.start_with_windows_toggled(!root.start_with_windows); }
+                }
+                MenuSwitchRow {
+                    label: "Close to tray";
+                    checked: root.close_to_tray;
+                    toggled => { root.close_to_tray_toggled(!root.close_to_tray); }
+                }
+                Rectangle {
+                    height: 36px;
+                    border-radius: 8px;
+                    background: about-touch.has-hover ? #252525 : #141414;
+                    Text {
+                        text: "About clipzy.";
+                        color: #dedede;
+                        font-size: 15px;
+                        font-weight: 500;
+                        font-family: "Inter";
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        width: parent.width;
+                        height: parent.height;
+                    }
+                    about-touch := TouchArea {
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => {
+                            root.menu_open = false;
+                            root.about_open = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Audio devices. The list opens under the names that were clicked, or
+        // above them if it would not fit in the window.
+        if root.audio_menu != AudioMenu.closed : TouchArea {
+            width: root.width;
+            height: root.height;
+            clicked => { root.audio_menu = AudioMenu.closed; }
+        }
+
+        if root.audio_menu != AudioMenu.closed : Rectangle {
+            property <length> names-y: root.audio_menu == AudioMenu.pc-audio ? 336px : 400px;
+            x: 28px;
+            y: names-y + 26px + self.height + 10px <= root.height ? names-y + 26px : names-y - 4px - self.height;
+            width: root.width - 56px;
+            height: min(root.audio_devices.length, 8) * 38px + 10px;
+            background: #141414;
+            border-color: #343434;
+            border-width: 1px;
+            border-radius: 11px;
+
+            Flickable {
+                x: 6px;
+                y: 6px;
+                width: parent.width - 12px;
+                height: parent.height - 12px;
+                content-height: root.audio_devices.length * 38px - 2px;
+
+                for device[index] in root.audio_devices: Rectangle {
+                    y: index * 38px;
+                    height: 36px;
+                    border-radius: 8px;
+                    background: root.audio_device_index == index ? #f0f0f0 : (entry-touch.has-hover ? #252525 : #141414);
+
+                    Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        text: device;
+                        color: root.audio_device_index == index ? #090909 : #dedede;
+                        font-size: 14px;
+                        font-weight: 500;
+                        font-family: "Inter";
+                        overflow: elide;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    entry-touch := TouchArea {
+                        clicked => {
+                            root.audio_device_selected(root.audio_menu, index);
+                            root.audio_menu = AudioMenu.closed;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Update card. It stays open while the new version downloads.
+        if root.update_open : Rectangle {
+            width: root.width;
+            height: root.height;
+            background: #000000b8;
+
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+                clicked => {
+                    if (root.update_progress < 0) { root.update_open = false; }
+                }
+            }
+
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 360px;
+                height: 210px;
+                background: #101010;
+                border-color: #343434;
+                border-width: 1px;
+                border-radius: 15px;
+
+                TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                }
+
+                Text {
+                    y: 22px;
+                    width: parent.width;
+                    text: "clipzy. " + root.update_version;
+                    color: #f7f7f7;
+                    font-size: 24px;
+                    font-weight: 700;
+                    font-family: "Prompt";
+                    horizontal-alignment: center;
+                }
+                Text {
+                    y: 58px;
+                    width: parent.width;
+                    text: "You have " + root.app_version;
+                    color: #a5a5a5;
+                    font-size: 14px;
+                    font-weight: 600;
+                    font-family: "Inter";
+                    horizontal-alignment: center;
+                }
+                Text {
+                    x: 24px;
+                    y: 90px;
+                    width: parent.width - 48px;
+                    text: root.update_failed
+                        ? "The update could not be installed. You can download it from the page instead."
+                        : "clipzy closes and opens again. Your clips and settings stay, but a replay that is not saved is lost.";
+                    color: root.update_failed ? #d96b6b : #dedede;
+                    font-size: 13px;
+                    font-family: "Inter";
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+
+                if root.update_progress < 0 : HorizontalLayout {
+                    x: 24px;
+                    y: parent.height - 54px;
+                    width: parent.width - 48px;
+                    height: 32px;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 151px;
+                        border-radius: 8px;
+                        background: later-touch.has-hover ? #1f1f1f : #151515;
+                        border-color: later-touch.has-hover ? #555555 : #343434;
+                        border-width: 1px;
+                        Text {
+                            text: "LATER";
+                            color: #e7e7e7;
+                            font-size: 12px;
+                            font-weight: 600;
+                            font-family: "Inter";
+                        }
+                        later-touch := TouchArea {
+                            clicked => { root.update_open = false; }
+                        }
+                    }
+                    Rectangle {
+                        width: 151px;
+                        border-radius: 8px;
+                        background: install-touch.has-hover ? #7fdf9f : #5fbf7f;
+                        Text {
+                            text: root.update_failed ? "OPEN PAGE" : "UPDATE";
+                            color: #090909;
+                            font-size: 12px;
+                            font-weight: 600;
+                            font-family: "Inter";
+                        }
+                        install-touch := TouchArea {
+                            clicked => {
+                                if (root.update_failed) {
+                                    root.open_download_page();
+                                } else {
+                                    root.install_update();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if root.update_progress >= 0 : Rectangle {
+                    x: 24px;
+                    y: parent.height - 54px;
+                    width: parent.width - 48px;
+                    height: 32px;
+                    Text {
+                        y: 0px;
+                        text: root.update_progress < 100 ? "DOWNLOADING " + root.update_progress + "%" : "OPENING THE NEW VERSION";
+                        color: #a9a9a9;
+                        font-size: 12px;
+                        font-weight: 600;
+                        font-family: "Inter";
+                    }
+                    Rectangle {
+                        y: 22px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: #303030;
+                        Rectangle {
+                            x: 0px;
+                            width: parent.width * root.update_progress / 100;
+                            border-radius: 2px;
+                            background: #5fbf7f;
+                        }
+                    }
+                }
+            }
+        }
+
+        // About card.
+        if root.about_open : Rectangle {
+            width: root.width;
+            height: root.height;
+            background: #000000b8;
+
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+                clicked => { root.about_open = false; }
+            }
+
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 360px;
+                height: 330px;
+                background: #101010;
+                border-color: #343434;
+                border-width: 1px;
+                border-radius: 15px;
+
+                // Swallow clicks so only the scrim and CLOSE dismiss the card.
+                TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                }
+
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 6px;
+                    alignment: center;
+                    Text {
+                        text: "clipzy.";
+                        color: #f7f7f7;
+                        font-size: 34px;
+                        font-weight: 700;
+                        font-family: "Prompt";
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        height: 48px;
+                    }
+                    Text {
+                        text: "Version " + root.app_version;
+                        color: #a5a5a5;
+                        font-size: 14px;
+                        font-weight: 600;
+                        font-family: "Inter";
+                        horizontal-alignment: center;
+                        height: 20px;
+                    }
+                    if root.creator_name != "" : Text {
+                        text: "Created by " + root.creator_name;
+                        color: #dedede;
+                        font-size: 14px;
+                        font-family: "Inter";
+                        horizontal-alignment: center;
+                        height: 20px;
+                    }
+                    Text {
+                        text: "Fonts: Inter and Prompt (SIL Open Font License 1.1)";
+                        color: #898989;
+                        font-size: 11px;
+                        font-family: "Inter";
+                        horizontal-alignment: center;
+                        height: 18px;
+                    }
+                    // Required by the Slint royalty-free license. Keep it visible.
+                    AboutSlint { }
+                    Rectangle {
+                        height: 38px;
+                        background: transparent;
+                        Rectangle {
+                            x: (parent.width - self.width) / 2;
+                            y: 6px;
+                            width: 110px;
+                            height: 30px;
+                            border-radius: 8px;
+                            background: about-close-touch.has-hover ? #1f1f1f : #151515;
+                            border-color: about-close-touch.has-hover ? #555555 : #343434;
+                            border-width: 1px;
+                            Text {
+                                text: "CLOSE";
+                                color: #e7e7e7;
+                                font-size: 12px;
+                                font-weight: 600;
+                                font-family: "Inter";
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                width: parent.width;
+                                height: parent.height;
+                            }
+                            about-close-touch := TouchArea {
+                                width: parent.width;
+                                height: parent.height;
+                                clicked => { root.about_open = false; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

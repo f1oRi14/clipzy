@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/clipzy-core",
+    "apps/clipzy",
+]
+exclude = ["vendor/windows-capture"]
+
+[workspace.package]
+version = "0.1.28"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+dirs = "7.0"
+tempfile = "=3.27.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[workspace.lints.clippy]
+field_reassign_with_default = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+# Capture restarts after a panic instead of closing the program.
+panic = "unwind"
+strip = "symbols"
+opt-level = 3
+
+[profile.dev]
+debug = 1

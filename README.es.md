@@ -1,0 +1,62 @@
+# clipzy.
+
+Repetición instantánea para Windows. clipzy guarda en memoria los últimos
+momentos de tu pantalla; apretás una tecla y se convierten en un MP4.
+
+[Read in English](README.md)
+
+![La ventana de clipzy](docs/screenshot.png)
+
+- Un solo `.exe` portable. Sin instalador, cuentas, publicidad ni telemetría.
+- Gráficos NVIDIA, AMD e Intel, integrados o dedicados, y un codificador por
+  software si no hay ninguno.
+- De 30 segundos a 2 minutos, hasta 1080p a 60 FPS.
+- Audio de la PC y micrófono, cada uno con su dispositivo y su volumen.
+- Si la carpeta de clips está llena o desconectada, el clip va al escritorio.
+
+Necesita Windows 10 u 11 de 64 bits. Windows N necesita además el Media Feature
+Pack. Hasta ahora se probó en unas pocas PC, casi todas con gráficos NVIDIA y AMD.
+Con Intel todavía no se probó.
+
+## Uso
+
+1. Bajá el ZIP desde [Releases](https://github.com/f1oRi14/clipzy/releases/latest), extraelo y abrí `clipzy.exe`. Windows puede avisar
+   que no conoce el programa, porque no está firmado.
+2. Esperá a ver `SCREEN CAPTURE ACTIVE`.
+3. Apretá `F8` para guardar un clip. La tecla, la carpeta y lo demás se cambian
+   en la ventana.
+
+Si un clip sale sin sonido, mirá los nombres al lado de `PC AUDIO` y `MICROPHONE`:
+son los dispositivos que graba clipzy. Hacé clic ahí para elegir otros. Pasa cuando
+Windows usa un dispositivo predeterminado y el juego usa otro.
+
+La primera vez, clipzy toma los dispositivos predeterminados de Windows. Después solo
+los cambiás vos: conectar un joystick no los cambia. Si se desconecta uno de los
+elegidos, clipzy graba el predeterminado hasta que vuelva.
+
+clipzy graba el monitor principal. Al cerrar la ventana queda en la bandeja, junto
+al reloj.
+
+Una flecha verde arriba a la izquierda avisa que hay una versión nueva. Con un clic
+se instala: clipzy la baja, se cierra y se vuelve a abrir. Para saberlo, le pregunta a
+GitHub cuál es la última versión al abrirse y cada seis horas. No envía nada sobre vos
+ni tus clips, y no instala nada hasta que hagas clic.
+
+Si Windows 11 dibuja un borde amarillo en la pantalla, abrí el engranaje y elegí
+`Remove capture border`. El borde nunca aparece en los clips.
+
+## Problemas
+
+Abrí un issue con tu placa de video, tu versión de Windows y el log que está en
+`%LOCALAPPDATA%\clipzy\logs`. El log puede tener tu nombre de usuario de Windows en
+las rutas y los nombres de tus dispositivos de audio. `clipzy.exe --compatibility-report` deja un reporte del hardware en la
+misma carpeta.
+
+## Compilar
+
+Está en el [README en inglés](README.md#build).
+
+## Licencia
+
+[MIT](LICENSE). Las librerías y las fuentes tienen sus propias licencias, listadas
+en [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).

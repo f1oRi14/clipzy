@@ -1,0 +1,16 @@
+name: windows
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      # rust-toolchain.toml chooses the version.
+      - run: cargo fmt -p clipzy -p clipzy-core --check
+      - run: cargo clippy --locked -p clipzy -p clipzy-core --all-targets -- -D warnings
+      - run: cargo test --locked -p clipzy -p clipzy-core
+      - run: cargo build --release --locked -p clipzy

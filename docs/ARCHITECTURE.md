@@ -1,0 +1,75 @@
+# How clipzy works
+
+```text
+screen ─► capture ─► encoder ─► replay buffer ─┐
+                                               ├─► MP4
+PC audio, microphone ─► audio buffers ─────────┘
+```
+
+The video is encoded all the time, but nothing is written to the clips folder until
+the hotkey is pressed. Saving copies the encoded video into an MP4. It is not
+encoded again, so it takes a moment and does not lose quality.
+
+## Where things are
+
+| | |
+|---|---|
+| `apps/clipzy/src/main.rs` | Startup, tray and shutdown |
+| `runtime.rs`, `settings.rs` | What the window controls |
+| `capture.rs`, `capture/` | Screen images, their timing and recovery |
+| `screen_duplication.rs` | Capture for Windows 10 |
+| `gpu_scaler.rs`, `nv12_shader.rs` | Size and color conversion |
+| `mft_encoder.rs`, `mft_encoder/` | H.264 encoders |
+| `audio_capture.rs` | PC audio and microphone |
+| `audio_devices.rs` | The list of audio devices and the chosen ones |
+| `replay_save.rs`, `clip_folder.rs`, `remux.rs`, `mp4_edit_list.rs` | From the hotkey to the file |
+| `updates.rs`, `http.rs` | Looking for a new version and installing it |
+| `ui/app.slint` | The window |
+| `crates/clipzy-core` | Settings and buffers, without Windows |
+| `vendor/windows-capture` | Modified copy; see its `CLIPZY_PATCHES.md` |
+
+## Things that are easy to break
+
+- **Capture.** Windows 11 uses Windows Graphics Capture. Windows 10 cannot hide the
+  border that it draws, so there clipzy uses Desktop Duplication, with two devices
+  that share a texture. Merging them stalls capture when the graphics card is busy.
+- **Encoder.** The first choice reads surfaces directly from the graphics card. If
+  it fails, clipzy sends images through system memory, and last it uses the software
+  encoder. A change of encoder empties the replay, because one clip cannot mix two.
+- **Surfaces.** A pool surface returns only when its output came out and the encoder
+  released the image. AMD encoders keep images after their output.
+- **Still screens.** Windows sends no images when nothing moves. clipzy repeats the
+  last one, or the video would never reach the moment of the hotkey.
+- **Audio devices.** A source records the chosen device while it is connected, and
+  the Windows default otherwise. The first device it records becomes the chosen one,
+  so a new default never replaces it. Changing it must not restart capture.
+- **Time.** Video, audio and hotkey use the same Windows clock (QPC).
+- **Priority.** While an encoder on the graphics card works, the process runs just
+  above normal: its driver has threads of its own that lose images if they wait. The
+  software encoder does heavy work and must not do this.
+- **Memory.** Up to 256 MB of video stay in RAM and older video goes to `%TEMP%`. If
+  that disk is full, the oldest video is dropped.
+- **Restarts.** Restarting capture loses the replay. Only a change of main monitor,
+  sleep, an error or a capture setting does it, not a change of resolution.
+
+## Publishing a version
+
+Change the version in `Cargo.toml`, build, make the ZIP and create a release:
+
+```powershell
+cargo build --release --locked -p clipzy
+.\scripts\package.ps1
+gh release create v0.1.28 dist\clipzy-0.1.28.zip target\release\clipzy.exe
+```
+
+The ZIP is for new users. Older versions install the `clipzy.exe` next to it, so a
+release without that file is not offered. Its SHA-256 comes from GitHub. Drafts and
+pre-releases are not offered either.
+
+## Variables for testing
+
+| | |
+|---|---|
+| `CLIPZY_CAPTURE_METHOD` | `wgc` or `duplication` |
+| `CLIPZY_GPU_SURFACE=0` | Sends images through system memory |
+| `WINDOWS_CAPTURE_FORCE_WARP=1` | Works as if there were no graphics card |
