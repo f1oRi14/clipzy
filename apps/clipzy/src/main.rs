@@ -24,12 +24,12 @@ mod http;
 mod log_file;
 mod mft_encoder;
 mod mp4_edit_list;
+mod notification;
 mod nv12_buffer;
 mod nv12_shader;
 mod pointer_overlay;
 mod process_usage;
 mod remux;
-mod replay_notification;
 mod replay_save;
 mod report;
 mod runtime;
@@ -40,6 +40,7 @@ mod updates;
 mod windows_shell;
 
 use capture::CapturePowerEvent;
+use notification::Notifier;
 use runtime::{PowerEvents, Runtime};
 use settings::Settings;
 use windows_shell::{InstanceRole, SingleInstance, TrayCommand, TrayIcon};
@@ -91,18 +92,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     let ui = AppWindow::new()?;
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     ui.set_creator_name(CREATOR_NAME.into());
+    let notifier = Notifier::start(config.clip_notification, config.clip_sound);
     let settings = Settings::new(&ui, config.clone(), store);
     check_capture_border(&ui);
     capture::set_yellow_border_fix(config.yellow_border_fix);
 
-    let _notification = replay_notification::ReplayNotificationController::new();
-    let (save_sender, save_worker) = replay_save::start_worker(ui.as_weak(), {
+    let (save_sender, save_worker) = replay_save::start_worker(ui.as_weak(), notifier.clone(), {
         let settings = settings.clone();
         move || settings.check_folder()
     })?;
     let runtime = Runtime::start(&ui, &config, settings.clone(), save_sender);
     let runtime = Rc::new(RefCell::new(runtime));
     let power_events = runtime.borrow().power_events();
+    settings.connect_notifications(notifier);
     settings.connect({
         let runtime = Rc::clone(&runtime);
         move |next, previous| runtime.borrow_mut().apply(next, previous)

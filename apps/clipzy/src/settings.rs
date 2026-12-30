@@ -20,7 +20,9 @@ use crate::{
     AppWindow, AudioMenu,
     audio_devices::{self, AudioDevice, AudioSource, DeviceList},
     capture::capture_options_changed,
-    clip_folder, windows_shell,
+    clip_folder,
+    notification::Notifier,
+    windows_shell,
 };
 
 const RESOLUTIONS: [(&str, Resolution); 3] = [
@@ -62,6 +64,8 @@ impl Settings {
         ui.set_start_with_windows(config.start_with_windows);
         ui.set_close_to_tray(config.close_to_tray);
         ui.set_yellow_border_fix(config.yellow_border_fix);
+        ui.set_clip_notification(config.clip_notification);
+        ui.set_clip_sound(config.clip_sound);
         ui.set_pending_changes(false);
         ui.set_settings_status("SETTINGS UP TO DATE".into());
         Self {
@@ -140,6 +144,26 @@ impl Settings {
         ui.on_start_with_windows_toggled(move |enabled| settings.start_with_windows(enabled));
         let settings = self.clone();
         ui.on_apply_settings(move || settings.apply(&apply_to_runtime));
+    }
+
+    /// Turning one on shows or plays it, to know how it is.
+    pub fn connect_notifications(&self, notifier: Notifier) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let settings = self.clone();
+        ui.on_clip_notification_toggled({
+            let notifier = notifier.clone();
+            move |enabled| {
+                settings.save_now(|config| config.clip_notification = enabled);
+                settings.with_ui(|ui| ui.set_clip_notification(enabled));
+                notifier.set_visible(enabled);
+            }
+        });
+        let settings = self.clone();
+        ui.on_clip_sound_toggled(move |enabled| {
+            settings.save_now(|config| config.clip_sound = enabled);
+            settings.with_ui(|ui| ui.set_clip_sound(enabled));
+            notifier.set_audible(enabled);
+        });
     }
 
     /// Updates the warning next to the clips folder. A disconnected network

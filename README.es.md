@@ -46,6 +46,11 @@ La primera vez, clipzy toma los dispositivos predeterminados de Windows. Despué
 los cambiás vos: conectar un joystick no los cambia. Si se desconecta uno de los
 elegidos, clipzy graba el predeterminado hasta que vuelva.
 
+Cuando se guarda un clip aparece un aviso chico sobre el juego, o en otro monitor si el
+juego está en pantalla completa exclusiva, donde Windows no muestra nada más. No sale en
+los clips. En el menú, `CLIP NOTIFICATION` y `CLIP SOUND` prenden lo que quieras: verlo,
+escucharlo, las dos cosas o ninguna. El sonido puede quedar grabado en el clip siguiente.
+
 clipzy graba el monitor principal. Al cerrar la ventana queda en la bandeja, junto
 al reloj.
 

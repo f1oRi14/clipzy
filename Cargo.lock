@@ -718,7 +718,7 @@ dependencies = [
 
 [[package]]
 name = "clipzy"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "clipzy-core",
  "parking_lot",
@@ -734,12 +734,13 @@ dependencies = [
  "windows",
  "windows-capture",
  "windows-core",
+ "windows-numerics",
  "winres",
 ]
 
 [[package]]
 name = "clipzy-core"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "dirs",
  "serde",

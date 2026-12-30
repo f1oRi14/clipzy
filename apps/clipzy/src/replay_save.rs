@@ -27,8 +27,8 @@ use crate::{
         FolderProblem, SaveFailure, SavedIn, save_with_desktop_fallback, unused_clip_path,
     },
     encoded_segment::segment_format,
+    notification::{Notice, Notifier},
     remux::{self, RemuxReport},
-    replay_notification::{self, Toast},
 };
 
 const SAVE_QUEUE_CAPACITY: usize = 2;
@@ -232,6 +232,7 @@ impl SaveJob {
 /// saved in the chosen folder.
 pub(crate) fn start_worker(
     weak_ui: slint::Weak<AppWindow>,
+    notifier: Notifier,
     on_folder_problem: impl Fn() + Send + 'static,
 ) -> std::io::Result<(SyncSender<SaveJob>, JoinHandle<()>)> {
     let (sender, receiver) = mpsc::sync_channel::<SaveJob>(SAVE_QUEUE_CAPACITY);
@@ -266,15 +267,18 @@ pub(crate) fn start_worker(
                                 report.max_visible_frame_gap_100ns as f64 / 10_000.0,
                             "Clip saved"
                         );
-                        let (status, toast) = match saved_in {
-                            SavedIn::ChosenFolder => ("REPLAY SAVED", Toast::Saved),
+                        let (status, notice) = match saved_in {
+                            SavedIn::ChosenFolder => {
+                                let duration_ms = report.duration_ms;
+                                ("REPLAY SAVED", Notice::Saved { duration_ms })
+                            },
                             SavedIn::Desktop => {
                                 on_folder_problem();
-                                ("SAVED TO DESKTOP", Toast::SavedToDesktop)
+                                ("SAVED TO DESKTOP", Notice::SavedToDesktop)
                             }
                         };
                         publish_status(&weak_ui, status, true);
-                        replay_notification::publish(toast);
+                        notifier.notify(notice);
                     }
                     Ok(Err(failure)) => {
                         tracing::error!(
@@ -284,14 +288,14 @@ pub(crate) fn start_worker(
                             "The clip could not be saved"
                         );
                         on_folder_problem();
-                        let (status, toast) = match failure.problem {
-                            Some(FolderProblem::DiskFull) => ("DISK FULL", Toast::DiskFull),
+                        let (status, notice) = match failure.problem {
+                            Some(FolderProblem::DiskFull) => ("DISK FULL", Notice::DiskFull),
                             Some(FolderProblem::Unavailable) | None => {
-                                ("SAVE FAILED", Toast::Failed)
+                                ("SAVE FAILED", Notice::Failed)
                             }
                         };
                         publish_status(&weak_ui, status, true);
-                        replay_notification::publish(toast);
+                        notifier.notify(notice);
                     }
                     Err(payload) => {
                         let panic_message = payload
@@ -305,7 +309,7 @@ pub(crate) fn start_worker(
                             "Saving the clip panicked"
                         );
                         publish_status(&weak_ui, "SAVE FAILED", true);
-                        replay_notification::publish(Toast::Failed);
+                        notifier.notify(Notice::Failed);
                     }
                 }
             }

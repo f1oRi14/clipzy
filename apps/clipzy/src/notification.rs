@@ -1,0 +1,482 @@
+//! Tells that a clip was saved, on the screen and with a sound.
+//!
+//! The window goes above everything else, games included, without taking the
+//! focus or the clicks. The only place it cannot reach is a game in exclusive
+//! fullscreen, where Windows shows nothing but the game: there it goes to another
+//! monitor and, without one, only the sound works. clipzy does not put code
+//! inside games, because anti-cheats ban that.
+
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use windows::{
+    Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Graphics::Gdi::{
+            EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTOPRIMARY,
+            MONITORINFO, MonitorFromWindow,
+        },
+        Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT},
+        System::LibraryLoader::GetModuleHandleW,
+        UI::{
+            HiDpi::{
+                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
+                SetThreadDpiAwarenessContext,
+            },
+            Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState},
+            WindowsAndMessaging::{
+                CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+                GetForegroundWindow, HWND_TOPMOST, MSG, PM_REMOVE, PeekMessageW, RegisterClassW,
+                SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+                SetWindowDisplayAffinity, SetWindowPos, ShowWindow, WDA_EXCLUDEFROMCAPTURE,
+                WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+                WS_EX_TRANSPARENT, WS_POPUP,
+            },
+        },
+    },
+    core::{BOOL, PCWSTR, Result, w},
+};
+
+mod picture;
+
+use picture::{Content, MARGIN, Picture, Rgb};
+
+const CLASS_NAME: PCWSTR = w!("clipzy.notification");
+const SAVED_SOUND: &[u8] = include_bytes!("../../../assets/sounds/saved.wav");
+const FAILED_SOUND: &[u8] = include_bytes!("../../../assets/sounds/failed.wav");
+
+const GOOD: Rgb = 0x004A_DE80;
+const WARNING: Rgb = 0x00D3_AD72;
+const BAD: Rgb = 0x00E5_706F;
+
+/// From the corner of the monitor to the panel. The top one leaves free the
+/// buttons of a maximized window.
+const RIGHT: f32 = MARGIN;
+const TOP: f32 = 44.0;
+/// How far it travels while it appears.
+const TRAVEL: f32 = 18.0;
+
+const APPEAR: Duration = Duration::from_millis(260);
+const LIGHT_FROM: Duration = Duration::from_millis(160);
+const LIGHT: Duration = Duration::from_millis(380);
+const LEAVE_AT: Duration = Duration::from_millis(2_300);
+const LEAVE: Duration = Duration::from_millis(220);
+const MOVING_STEP: Duration = Duration::from_millis(8);
+const STILL_STEP: Duration = Duration::from_millis(50);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Notice {
+    Saved {
+        duration_ms: u64,
+    },
+    SavedToDesktop,
+    DiskFull,
+    Failed,
+    /// Shows how the notifications look when they are turned on.
+    Example,
+}
+
+impl Notice {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Saved { .. } => "CLIP SAVED",
+            Self::SavedToDesktop => "SAVED TO DESKTOP",
+            Self::DiskFull => "DISK FULL",
+            Self::Failed => "SAVE FAILED",
+            Self::Example => "NOTIFICATIONS ON",
+        }
+    }
+
+    fn detail(self) -> String {
+        match self {
+            Self::Saved { duration_ms } => length_text(duration_ms),
+            _ => String::new(),
+        }
+    }
+
+    fn light(self) -> Rgb {
+        match self {
+            Self::Saved { .. } | Self::Example => GOOD,
+            Self::SavedToDesktop => WARNING,
+            Self::DiskFull | Self::Failed => BAD,
+        }
+    }
+
+    fn sound(self) -> &'static [u8] {
+        match self {
+            Self::DiskFull | Self::Failed => FAILED_SOUND,
+            Self::Saved { .. } | Self::SavedToDesktop | Self::Example => SAVED_SOUND,
+        }
+    }
+}
+
+/// Written like the length in the window.
+fn length_text(duration_ms: u64) -> String {
+    let seconds = (duration_ms + 500) / 1_000;
+    match (seconds / 60, seconds % 60) {
+        (0, seconds) => format!("{seconds} S"),
+        (minutes, 0) => format!("{minutes} MIN"),
+        (minutes, seconds) => format!("{minutes}:{seconds:02}"),
+    }
+}
+
+/// Can be used from any thread.
+#[derive(Clone)]
+pub(crate) struct Notifier {
+    sender: Sender<Notice>,
+    visible: Arc<AtomicBool>,
+    audible: Arc<AtomicBool>,
+}
+
+impl Notifier {
+    pub(crate) fn start(visible: bool, audible: bool) -> Self {
+        let (sender, receiver) = mpsc::channel();
+        let worker = thread::Builder::new()
+            .name("clipzy-notification".to_owned())
+            .spawn(move || show_notices(&receiver));
+        if let Err(error) = worker {
+            tracing::warn!(%error, "There will be no notifications");
+        }
+        Self {
+            sender,
+            visible: Arc::new(visible.into()),
+            audible: Arc::new(audible.into()),
+        }
+    }
+
+    pub(crate) fn notify(&self, notice: Notice) {
+        if self.audible.load(Ordering::Relaxed) {
+            play(notice.sound());
+        }
+        if self.visible.load(Ordering::Relaxed) {
+            self.show(notice);
+        }
+    }
+
+    pub(crate) fn set_visible(&self, visible: bool) {
+        self.visible.store(visible, Ordering::Relaxed);
+        if visible {
+            self.show(Notice::Example);
+        }
+    }
+
+    pub(crate) fn set_audible(&self, audible: bool) {
+        self.audible.store(audible, Ordering::Relaxed);
+        if audible {
+            play(Notice::Example.sound());
+        }
+    }
+
+    fn show(&self, notice: Notice) {
+        // It fails only if the thread could not start, which is in the log.
+        let _ = self.sender.send(notice);
+    }
+}
+
+fn play(sound: &'static [u8]) {
+    // With SND_MEMORY, the name is the address of the sound.
+    let name = PCWSTR(sound.as_ptr().cast());
+    // SAFETY: the sound is part of the program, so it outlives the playback.
+    let played = unsafe { PlaySoundW(name, None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT) };
+    if !played.as_bool() {
+        tracing::warn!("Windows could not play the sound of the notification");
+    }
+}
+
+fn show_notices(receiver: &Receiver<Notice>) {
+    // SAFETY: it only changes this thread. Without it, Windows would stretch the
+    // picture on screens that are not at 100 %.
+    unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let mut next = receiver.recv().ok();
+    while let Some(notice) = next {
+        next = match show_notice(notice, receiver) {
+            Ok(Some(newer)) => Some(newer),
+            Ok(None) => receiver.recv().ok(),
+            Err(error) => {
+                tracing::warn!(%error, ?notice, "Could not show the notification");
+                receiver.recv().ok()
+            }
+        };
+    }
+}
+
+/// Returns the notice that arrived meanwhile, which takes its place.
+fn show_notice(notice: Notice, receiver: &Receiver<Notice>) -> Result<Option<Notice>> {
+    let place = Place::find()?;
+    let content = Content {
+        text: notice.text(),
+        detail: &notice.detail(),
+        light: notice.light(),
+    };
+    let picture = Picture::new(&content, place.scale)?;
+    // The window exists only while it shows. One that waits hidden would have to
+    // answer the messages that Windows sends to all of them.
+    let window = NoticeWindow::new()?;
+    let start = Instant::now();
+    let mut drawn = None;
+    loop {
+        let look = Look::at(start.elapsed());
+        if look.gone {
+            return Ok(None);
+        }
+        if drawn != Some(look) {
+            if drawn.is_none_or(|last: Look| last.light != look.light) {
+                picture.draw(look.light)?;
+            }
+            let corner = place.corner(&picture, look.away);
+            picture.show(window.0, corner, look.opacity)?;
+            if drawn.is_none() {
+                window.appear();
+            }
+            drawn = Some(look);
+        }
+        window.stay_on_top()?;
+        window.answer_messages();
+        let step = if look.moving { MOVING_STEP } else { STILL_STEP };
+        match receiver.recv_timeout(step) {
+            Ok(newer) => return Ok(Some(newer)),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return Ok(None),
+        }
+    }
+}
+
+/// How the notification is at one moment. The numbers go from 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Look {
+    opacity: f32,
+    /// How far it still is from its place.
+    away: f32,
+    light: f32,
+    moving: bool,
+    gone: bool,
+}
+
+impl Look {
+    fn at(elapsed: Duration) -> Self {
+        let part = |from: Duration, length: Duration| {
+            let part = elapsed.saturating_sub(from).as_secs_f32() / length.as_secs_f32();
+            part.min(1.0)
+        };
+        let appeared = part(Duration::ZERO, APPEAR);
+        let left = part(LEAVE_AT, LEAVE);
+        let light = part(LIGHT_FROM, LIGHT);
+        Self {
+            opacity: appeared * (1.0 - left),
+            // Fast at first, and slower as it arrives.
+            away: (1.0 - appeared).powi(3) + left * left,
+            light: light * light * (3.0 - 2.0 * light),
+            moving: light < 1.0 || left > 0.0,
+            gone: left >= 1.0,
+        }
+    }
+}
+
+/// The corner of the monitor that shows the notification.
+struct Place {
+    right: i32,
+    top: i32,
+    scale: f32,
+}
+
+impl Place {
+    fn find() -> Result<Self> {
+        // SAFETY: neither call receives pointers.
+        let (in_use, state) = unsafe {
+            (
+                MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY),
+                SHQueryUserNotificationState(),
+            )
+        };
+        let covered = state.is_ok_and(|state| state == QUNS_RUNNING_D3D_FULL_SCREEN);
+        let other = monitors().into_iter().find(|monitor| *monitor != in_use);
+        Self::on(other.filter(|_| covered).unwrap_or(in_use))
+    }
+
+    fn on(monitor: HMONITOR) -> Result<Self> {
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let (mut dpi, mut dpi_y) = (96, 96);
+        // SAFETY: the pointers live until each call returns.
+        unsafe {
+            GetMonitorInfoW(monitor, &mut info).ok()?;
+            GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y)?;
+        }
+        Ok(Self {
+            right: info.rcMonitor.right,
+            top: info.rcMonitor.top,
+            scale: dpi as f32 / 96.0,
+        })
+    }
+
+    /// Of the picture, which is larger than the panel.
+    fn corner(&self, picture: &Picture, away: f32) -> POINT {
+        let pixels = |length: f32| (length * self.scale).round() as i32;
+        POINT {
+            x: self.right - picture.size().cx + pixels(MARGIN - RIGHT + TRAVEL * away),
+            y: self.top + pixels(TOP - MARGIN),
+        }
+    }
+}
+
+fn monitors() -> Vec<HMONITOR> {
+    unsafe extern "system" fn add(monitor: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> BOOL {
+        // SAFETY: it is the list that `monitors` gave, which is still there.
+        unsafe { (*(list.0 as *mut Vec<HMONITOR>)).push(monitor) };
+        true.into()
+    }
+    let mut list = Vec::new();
+    // SAFETY: the list outlives the call, which ends after the last monitor.
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(add), LPARAM(&raw mut list as isize)) };
+    list
+}
+
+struct NoticeWindow(HWND);
+
+impl NoticeWindow {
+    fn new() -> Result<Self> {
+        // SAFETY: the class name is a constant, and `window_messages` has the
+        // signature that Windows expects.
+        let window = unsafe {
+            let instance = GetModuleHandleW(None)?;
+            // From the second time on it fails, because the class is there.
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(window_messages),
+                hInstance: instance.into(),
+                lpszClassName: CLASS_NAME,
+                ..Default::default()
+            });
+            CreateWindowExW(
+                WS_EX_TOPMOST
+                    | WS_EX_TOOLWINDOW
+                    | WS_EX_NOACTIVATE
+                    | WS_EX_LAYERED
+                    | WS_EX_TRANSPARENT,
+                CLASS_NAME,
+                CLASS_NAME,
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                Some(instance.into()),
+                None,
+            )?
+        };
+        // Keeps it out of the clips. Windows 10 before version 2004 cannot.
+        // SAFETY: the window belongs to this thread.
+        if let Err(error) = unsafe { SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE) } {
+            tracing::debug!(%error, "The notification will be visible in the next clip");
+        }
+        Ok(Self(window))
+    }
+
+    fn appear(&self) {
+        // SAFETY: the window belongs to this thread.
+        let _ = unsafe { ShowWindow(self.0, SW_SHOWNOACTIVATE) };
+    }
+
+    /// Some games put themselves on top again and again.
+    fn stay_on_top(&self) -> Result<()> {
+        let flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOMOVE | SWP_NOSIZE;
+        // SAFETY: the window belongs to this thread.
+        unsafe { SetWindowPos(self.0, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) }
+    }
+
+    fn answer_messages(&self) {
+        let mut message = MSG::default();
+        // SAFETY: `message` lives until the calls return.
+        unsafe {
+            while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                DispatchMessageW(&message);
+            }
+        }
+    }
+}
+
+impl Drop for NoticeWindow {
+    fn drop(&mut self) {
+        // SAFETY: the window belongs to this thread.
+        let _ = unsafe { DestroyWindow(self.0) };
+    }
+}
+
+unsafe extern "system" fn window_messages(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: these are the arguments that Windows gave.
+    unsafe { DefWindowProcW(window, message, wparam, lparam) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOTICES: [Notice; 5] = [
+        Notice::Saved {
+            duration_ms: 30_000,
+        },
+        Notice::SavedToDesktop,
+        Notice::DiskFull,
+        Notice::Failed,
+        Notice::Example,
+    ];
+
+    #[test]
+    fn the_length_is_written_like_in_the_window() {
+        for (duration_ms, expected) in [
+            (9_188, "9 S"),
+            (30_000, "30 S"),
+            (59_700, "1 MIN"),
+            (65_000, "1:05"),
+            (120_000, "2 MIN"),
+        ] {
+            assert_eq!(length_text(duration_ms), expected);
+        }
+    }
+
+    #[test]
+    fn every_notice_can_be_drawn() {
+        for scale in [1.0, 1.25, 2.0] {
+            for notice in NOTICES {
+                let content = Content {
+                    text: notice.text(),
+                    detail: &notice.detail(),
+                    light: notice.light(),
+                };
+                let picture = Picture::new(&content, scale).unwrap();
+                picture.draw(0.0).unwrap();
+                picture.draw(1.0).unwrap();
+                let size = picture.size();
+                assert!(size.cx as f32 > 200.0 * scale && size.cy as f32 > 90.0 * scale);
+            }
+        }
+    }
+
+    #[test]
+    fn it_appears_stays_and_leaves() {
+        let start = Look::at(Duration::ZERO);
+        assert_eq!((start.opacity, start.away, start.light), (0.0, 1.0, 0.0));
+
+        let still = Look::at(Duration::from_secs(1));
+        assert_eq!((still.opacity, still.away, still.light), (1.0, 0.0, 1.0));
+        assert!(!still.moving);
+
+        assert!(Look::at(LEAVE_AT + LEAVE / 2).moving);
+        assert!(Look::at(LEAVE_AT + LEAVE).gone);
+    }
+}

@@ -73,22 +73,26 @@ component VolumeControl inherits Rectangle {
         height: 24px;
         text: root.value.to-fixed(0) + "%";
     }
-    Rectangle {
+    title := Label {
         x: 0px;
         y: 27px;
-        width: min(parent.width - 60px, names.preferred-width);
+        width: self.preferred-width;
+        height: 22px;
+        text: root.name;
+        tint: Theme.soft;
+        centered: false;
+    }
+    // Only this part opens the list, so only this part lights up.
+    Rectangle {
+        x: title.width + 8px;
+        y: 27px;
+        width: min(parent.width - 60px - self.x, names.preferred-width);
         height: 22px;
         accessible-role: button;
         accessible-label: root.name + " " + root.device;
         accessible-action-default => { root.device-clicked(); }
         names := HorizontalLayout {
             spacing: 8px;
-            Label {
-                text: root.name;
-                min-width: self.preferred-width;
-                tint: touch.has-hover ? Theme.text : Theme.soft;
-                centered: false;
-            }
             Label {
                 text: root.device;
                 weight: 500;
@@ -254,6 +258,8 @@ export component AppWindow inherits Window {
     in property <string> report_text;
     in-out property <bool> start_with_windows: false;
     in-out property <bool> close_to_tray: true;
+    in-out property <bool> clip_notification: true;
+    in-out property <bool> clip_sound: false;
     in property <bool> capture_border_blocked: false;
     // Windows 10 never shows the border, so it needs no option.
     in property <bool> capture_border_options: false;
@@ -284,6 +290,8 @@ export component AppWindow inherits Window {
     callback open_capture_border_settings();
     callback start_with_windows_toggled(bool);
     callback close_to_tray_toggled(bool);
+    callback clip_notification_toggled(bool);
+    callback clip_sound_toggled(bool);
     callback yellow_border_fix_toggled(bool);
     callback audio_menu_requested(AudioMenu);
     callback audio_device_selected(AudioMenu, int);
@@ -309,7 +317,6 @@ export component AppWindow inherits Window {
     Wordmark {
         x: round((root.width - self.width) / 2 / 1px) * 1px;
         y: 14px;
-        clicked => { root.about_open = true; }
     }
     if root.update_version != "": IconButton {
         x: 14px;
@@ -466,6 +473,18 @@ export component AppWindow inherits Window {
                 has-switch: true;
                 checked: root.yellow_border_fix;
                 clicked => { root.yellow_border_fix_toggled(!root.yellow_border_fix); }
+            }
+            MenuRow {
+                text: "CLIP NOTIFICATION";
+                has-switch: true;
+                checked: root.clip_notification;
+                clicked => { root.clip_notification_toggled(!root.clip_notification); }
+            }
+            MenuRow {
+                text: "CLIP SOUND";
+                has-switch: true;
+                checked: root.clip_sound;
+                clicked => { root.clip_sound_toggled(!root.clip_sound); }
             }
             MenuRow {
                 text: "START WITH WINDOWS";

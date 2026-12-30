@@ -132,6 +132,10 @@ pub struct AppConfig {
     /// Reads the screen in a way that never draws a border. For PCs where Windows
     /// draws it even though clipzy may hide it.
     pub yellow_border_fix: bool,
+    /// What happens when a clip is saved. Any combination is valid, also none.
+    pub clip_notification: bool,
+    /// Off by default, because the next clip records it.
+    pub clip_sound: bool,
 }
 
 impl Default for AppConfig {
@@ -153,6 +157,8 @@ impl Default for AppConfig {
             start_with_windows: false,
             close_to_tray: true,
             yellow_border_fix: false,
+            clip_notification: true,
+            clip_sound: false,
         }
     }
 }
@@ -524,6 +530,8 @@ mod tests {
         assert!(config.start_with_windows);
         assert!(config.close_to_tray);
         assert!(!config.yellow_border_fix);
+        assert!(config.clip_notification);
+        assert!(!config.clip_sound);
         assert_eq!(config.system_audio_device_id, None);
     }
 

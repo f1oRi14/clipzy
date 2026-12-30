@@ -320,15 +320,13 @@ export component ScrollMark inherits Rectangle {
     background: Theme.line;
 }
 
-// Under the mouse the name shines, to show that it opens something. The light
-// starts where the mouse comes in, and goes back to where it leaves.
+// Under the mouse the name shines, only because it looks good. The light starts
+// where the mouse comes in, and goes back to where it leaves.
 export component Wordmark inherits Rectangle {
-    callback clicked();
     width: ceil(name.preferred-width / 1px) * 1px;
     height: ceil(name.preferred-height / 1px) * 1px;
-    accessible-role: button;
+    accessible-role: text;
     accessible-label: "clipzy.";
-    accessible-action-default => { root.clicked(); }
 
     property <length> origin;
     // It is not an `animate`, because those jump to the end in a Windows without
@@ -393,8 +391,6 @@ export component Wordmark inherits Rectangle {
     touch := TouchArea {
         y: 25px;
         height: 70px;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
         changed has-hover => {
             // Halfway, the light would jump to the new place.
             if (!root.moving) { root.origin = clamp(self.mouse-x, 0px, root.width); }

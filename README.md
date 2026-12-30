@@ -46,6 +46,12 @@ The first time, clipzy takes the default devices of Windows. After that only you
 change them: plugging in a controller does not. If a chosen device is unplugged,
 clipzy records the default one until it is back.
 
+When a clip is saved, a small notification appears over the game, or on another
+monitor if the game is in exclusive fullscreen, where Windows shows nothing else.
+It is not part of the clips. `CLIP NOTIFICATION` and `CLIP SOUND`, in the menu, turn
+on what you want: to see it, to hear it, both or nothing. The next clip can record
+the sound.
+
 clipzy records the main monitor. Closing the window leaves it in the tray, next
 to the clock.
 

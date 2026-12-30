@@ -23,6 +23,7 @@ encoded again, so it takes a moment and does not lose quality.
 | `audio_capture.rs` | PC audio and microphone |
 | `audio_devices.rs` | The list of audio devices and the chosen ones |
 | `replay_save.rs`, `clip_folder.rs`, `remux.rs`, `mp4_edit_list.rs` | From the hotkey to the file |
+| `notification.rs`, `notification/` | The notification of a saved clip, and its sound |
 | `updates.rs`, `http.rs` | Looking for a new version and installing it |
 | `report.rs` | The report of a problem, taken from the log |
 | `ui/` | The window: its parts, its cards and `app.slint`, which joins them |
