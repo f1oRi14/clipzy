@@ -55,7 +55,8 @@ GitHub for the latest version when it starts and every six hours. It sends nothi
 about you or your clips, and installs nothing until you click.
 
 If Windows 11 draws a yellow border around the screen, open the gear menu and
-choose `Remove capture border`. The border is never part of the clips.
+choose `Remove capture border` or turn on `Fix yellow border`, whichever is there. The
+border is never part of the clips.
 
 ## Problems
 

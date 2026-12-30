@@ -15,7 +15,8 @@ No cambian solos, aunque conectes un joystick.
 Si la carpeta de clips no se puede usar, el clip va al escritorio.
 
 Si ves un borde amarillo, lo dibuja Windows y no sale en los clips. Abrí el
-engranaje, elegí "Remove capture border" y activá los permisos de esa página.
+engranaje. Si está "Remove capture border", elegila y activá los permisos de esa
+página. Si no, activá "Fix yellow border".
 
 Cuando haya una versión nueva vas a ver una flecha verde arriba a la izquierda. Hacé
 clic ahí para actualizar; no hace falta bajar otro ZIP.

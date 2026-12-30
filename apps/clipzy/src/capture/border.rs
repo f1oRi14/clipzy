@@ -1,7 +1,11 @@
 //! The yellow border that Windows draws around a captured screen.
 
 use std::{
-    sync::{OnceLock, mpsc},
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 
@@ -16,6 +20,20 @@ use windows_capture::graphics_capture_api::GraphicsCaptureApi;
 pub(super) const BORDERLESS_ACCESS_TIMEOUT: Duration = Duration::from_secs(3);
 /// How often to re-check the permission after the user opens the setting.
 pub(super) const BORDERLESS_ACCESS_POLL_INTERVAL: Duration = Duration::from_secs(1);
+
+static YELLOW_BORDER_FIX: AtomicBool = AtomicBool::new(false);
+
+/// Some Windows versions draw the border again when a game fills the screen, even
+/// though they allowed clipzy to hide it. Desktop Duplication never has one.
+/// Applies to the next capture session.
+pub fn set_yellow_border_fix(enabled: bool) {
+    YELLOW_BORDER_FIX.store(enabled, Ordering::Relaxed);
+}
+
+pub(super) fn yellow_border_fix() -> bool {
+    YELLOW_BORDER_FIX.load(Ordering::Relaxed)
+}
+
 /// Whether this process runs with an MSIX package identity (full or sparse).
 pub fn has_package_identity() -> bool {
     Package::Current().is_ok()

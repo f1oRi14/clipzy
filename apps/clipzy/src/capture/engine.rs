@@ -28,7 +28,8 @@ use windows_capture::{
 
 use super::{
     CaptureFlags, CaptureOptions, CaptureStats, DuplicatedFrame, RollingBufferCapture,
-    border::capture_border_can_be_hidden, gpu_surface_capture_preferred, panic_payload_message,
+    border::{capture_border_can_be_hidden, yellow_border_fix},
+    gpu_surface_capture_preferred, panic_payload_message,
 };
 use crate::{
     audio_capture::AudioRuntime,
@@ -87,10 +88,10 @@ fn duplication_failures_after(previous: u32, lasted: Duration) -> u32 {
 }
 
 /// Desktop Duplication replaces Windows Graphics Capture only where Windows
-/// cannot hide the capture border, and only while it works.
+/// shows the capture border, and only while it works.
 fn prefer_screen_duplication(
     forced: Option<&str>,
-    border_can_be_hidden: bool,
+    border_is_hidden: bool,
     recent_failures: u32,
 ) -> bool {
     match forced
@@ -99,7 +100,7 @@ fn prefer_screen_duplication(
     {
         Some("duplication") => true,
         Some("wgc") => false,
-        _ => !border_can_be_hidden && recent_failures < DUPLICATION_FAILURE_LIMIT,
+        _ => !border_is_hidden && recent_failures < DUPLICATION_FAILURE_LIMIT,
     }
 }
 
@@ -111,6 +112,8 @@ pub enum CapturePowerEvent {
     /// Windows started allowing borderless capture while clipzy was running.
     /// The border is fixed when a WGC session starts, so it must be replaced.
     BorderAllowed,
+    /// The user turned the yellow border fix on or off.
+    BorderFixChanged,
 }
 
 enum CaptureSupervisorCommand {
@@ -306,7 +309,7 @@ fn start_capture_session(
     let forced_method = std::env::var(CAPTURE_METHOD_ENV).ok();
     if prefer_screen_duplication(
         forced_method.as_deref(),
-        capture_border_can_be_hidden(),
+        capture_border_can_be_hidden() && !yellow_border_fix(),
         DUPLICATION_FAILURES.load(Ordering::Relaxed),
     ) {
         match start_screen_duplication(monitor, make_flags()) {
@@ -562,6 +565,10 @@ impl Supervisor {
                     CapturePowerEvent::BorderAllowed => {
                         return SessionEnd::Restart("the capture border can be hidden");
                     }
+                    CapturePowerEvent::BorderFixChanged => {
+                        DUPLICATION_FAILURES.store(0, Ordering::Relaxed);
+                        return SessionEnd::Restart("the yellow border fix changed");
+                    }
                 },
                 Err(RecvTimeoutError::Timeout) => {}
             }
@@ -755,10 +762,10 @@ mod tests {
         }
     }
 
-    /// `cargo test -p clipzy monitor_change -- --ignored --nocapture --test-threads=1`
+    /// `cargo test -p clipzy keeps_the_replay -- --ignored --nocapture --test-threads=1`
     #[test]
     #[ignore = "needs an active monitor and an H.264 encoder"]
-    fn a_monitor_change_keeps_the_replay() {
+    fn a_change_of_monitor_or_capture_method_keeps_the_replay() {
         let _ = tracing_subscriber::fmt()
             .with_max_level(tracing::Level::INFO)
             .with_ansi(false)
@@ -767,7 +774,11 @@ mod tests {
         // SAFETY: balanced only by the end of the process.
         let _ = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }.unwrap();
         let directory = tempfile::tempdir().unwrap();
-        for method in ["wgc", "duplication"] {
+        for (method, change) in [
+            ("wgc", CapturePowerEvent::DisplayChanged),
+            ("duplication", CapturePowerEvent::DisplayChanged),
+            ("automatic", CapturePowerEvent::BorderFixChanged),
+        ] {
             // SAFETY: this test runs alone and sets the variable before the
             // engine creates its threads.
             unsafe { std::env::set_var(CAPTURE_METHOD_ENV, method) };
@@ -788,8 +799,9 @@ mod tests {
 
             // Windows sends several notifications for one change.
             let events = engine.power_event_sender();
+            crate::capture::set_yellow_border_fix(change == CapturePowerEvent::BorderFixChanged);
             for _ in 0..5 {
-                events.send(CapturePowerEvent::DisplayChanged).unwrap();
+                events.send(change).unwrap();
                 std::thread::sleep(Duration::from_millis(60));
             }
             wait_until(8_000);

@@ -92,6 +92,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     ui.set_creator_name(CREATOR_NAME.into());
     let settings = Settings::new(&ui, config.clone(), store);
     check_capture_border(&ui);
+    capture::set_yellow_border_fix(config.yellow_border_fix);
 
     let _notification = replay_notification::ReplayNotificationController::new();
     let (save_sender, save_worker) = replay_save::start_worker(ui.as_weak(), {
@@ -106,6 +107,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         move |next, previous| runtime.borrow_mut().apply(next, previous)
     });
     connect_border_shortcut(&ui, power_events.clone());
+    connect_border_fix(&ui, settings.clone(), power_events.clone());
 
     updates::start(&ui);
     settings.check_folder();
@@ -209,7 +211,19 @@ fn check_capture_border(ui: &AppWindow) {
         tracing::warn!("Could not ask Windows to hide the capture border: {error}");
         false
     });
-    ui.set_capture_border_blocked(!allowed && capture::capture_border_can_be_hidden());
+    let can_be_hidden = capture::capture_border_can_be_hidden();
+    ui.set_capture_border_blocked(!allowed && can_be_hidden);
+    ui.set_capture_border_options(can_be_hidden);
+}
+
+/// Capture starts again with the other method and keeps the replay.
+fn connect_border_fix(ui: &AppWindow, settings: Settings, power_events: PowerEvents) {
+    ui.on_yellow_border_fix_toggled(move |enabled| {
+        tracing::info!(enabled, "Yellow border fix");
+        settings.save_yellow_border_fix(enabled);
+        capture::set_yellow_border_fix(enabled);
+        power_events.send(CapturePowerEvent::BorderFixChanged);
+    });
 }
 
 /// The border is a Windows privacy choice. clipzy only opens the page that

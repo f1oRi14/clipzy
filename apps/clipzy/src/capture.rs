@@ -36,7 +36,7 @@ use windows_capture::{
 
 pub use border::{
     capture_border_can_be_hidden, has_package_identity, request_borderless_access,
-    wait_for_borderless_access,
+    set_yellow_border_fix, wait_for_borderless_access,
 };
 use cadence::{
     CaptureFramePacer, IDLE_REPEAT_SAFETY_LAG_100NS, SourceCadenceStats, SourceTimestampSmoother,

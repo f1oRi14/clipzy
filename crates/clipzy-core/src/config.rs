@@ -145,6 +145,9 @@ pub struct AppConfig {
     pub start_with_windows: bool,
     /// When true, closing the window hides clipzy in the system tray instead of exiting.
     pub close_to_tray: bool,
+    /// Reads the screen in a way that never draws a border. For PCs where Windows
+    /// draws it even though clipzy may hide it.
+    pub yellow_border_fix: bool,
 }
 
 impl Default for AppConfig {
@@ -171,6 +174,7 @@ impl Default for AppConfig {
             hotkey: "F8".to_owned(),
             start_with_windows: false,
             close_to_tray: true,
+            yellow_border_fix: false,
         }
     }
 }
@@ -553,6 +557,7 @@ mod tests {
         let config = ConfigStore::at(&path).load().unwrap();
         assert!(config.start_with_windows);
         assert!(config.close_to_tray);
+        assert!(!config.yellow_border_fix);
         assert_eq!(config.system_audio_device_id, None);
     }
 

@@ -1,8 +1,8 @@
 //! Connects the controls of the window to the configuration.
 //!
 //! Controls edit a draft. It reaches the running program and `settings.json`
-//! only through APPLY SETTINGS, except the two tray options, which apply at once,
-//! and the first audio devices, which are kept as they are.
+//! only through APPLY SETTINGS, except the switches of the gear menu, which apply
+//! at once, and the first audio devices, which are kept as they are.
 
 use std::{
     process::Command,
@@ -61,6 +61,7 @@ impl Settings {
         ui.set_hotkey(config.hotkey.clone().into());
         ui.set_start_with_windows(config.start_with_windows);
         ui.set_close_to_tray(config.close_to_tray);
+        ui.set_yellow_border_fix(config.yellow_border_fix);
         ui.set_pending_changes(false);
         ui.set_settings_status("SETTINGS UP TO DATE".into());
         Self {
@@ -194,6 +195,11 @@ impl Settings {
         if let Err(error) = self.store.save(&applied) {
             tracing::error!("Could not save settings.json: {error}");
         }
+    }
+
+    pub fn save_yellow_border_fix(&self, enabled: bool) {
+        self.save_now(|config| config.yellow_border_fix = enabled);
+        self.with_ui(|ui| ui.set_yellow_border_fix(enabled));
     }
 
     fn start_with_windows(&self, enabled: bool) {

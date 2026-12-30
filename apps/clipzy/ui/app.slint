@@ -660,6 +660,9 @@ export component AppWindow inherits Window {
     in-out property <bool> start_with_windows: false;
     in-out property <bool> close_to_tray: true;
     in property <bool> capture_border_blocked: false;
+    // Windows 10 never shows the border, so it needs no option.
+    in property <bool> capture_border_options: false;
+    in-out property <bool> yellow_border_fix: false;
     in property <bool> save_directory_unavailable: false;
     in property <string> system_device;
     in property <string> microphone_device;
@@ -686,6 +689,7 @@ export component AppWindow inherits Window {
     callback open_capture_border_settings();
     callback start_with_windows_toggled(bool);
     callback close_to_tray_toggled(bool);
+    callback yellow_border_fix_toggled(bool);
     callback audio_menu_requested(AudioMenu);
     callback audio_device_selected(AudioMenu, int);
     callback install_update();
@@ -1028,7 +1032,7 @@ export component AppWindow inherits Window {
             x: root.width - 18px - 240px;
             y: 54px;
             width: 240px;
-            height: root.capture_border_blocked ? 200px : 162px;
+            height: root.capture_border_options ? 200px : 162px;
             background: #141414;
             border-color: #343434;
             border-width: 1px;
@@ -1062,7 +1066,7 @@ export component AppWindow inherits Window {
                     }
                 }
                 // Shown only while Windows denies borderless capture.
-                if root.capture_border_blocked : Rectangle {
+                if root.capture_border_blocked && !root.yellow_border_fix : Rectangle {
                     height: 36px;
                     border-radius: 8px;
                     background: border-settings-touch.has-hover ? #252525 : #141414;
@@ -1085,6 +1089,11 @@ export component AppWindow inherits Window {
                             root.open_capture_border_settings();
                         }
                     }
+                }
+                if root.capture_border_options && (root.yellow_border_fix || !root.capture_border_blocked) : MenuSwitchRow {
+                    label: "Fix yellow border";
+                    checked: root.yellow_border_fix;
+                    toggled => { root.yellow_border_fix_toggled(!root.yellow_border_fix); }
                 }
                 MenuSwitchRow {
                     label: "Start with Windows";

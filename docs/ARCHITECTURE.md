@@ -33,6 +33,8 @@ encoded again, so it takes a moment and does not lose quality.
 - **Capture.** Windows 11 uses Windows Graphics Capture. Windows 10 cannot hide the
   border that it draws, so there clipzy uses Desktop Duplication, with two devices
   that share a texture. Merging them stalls capture when the graphics card is busy.
+  `Fix yellow border` uses it on Windows 11 too: some versions draw the border again
+  when a game fills the screen, although they allowed clipzy to hide it.
 - **Encoder.** The first choice reads surfaces directly from the graphics card. If
   it fails, clipzy sends images through system memory, and last it uses the software
   encoder.

@@ -55,7 +55,8 @@ GitHub cuál es la última versión al abrirse y cada seis horas. No envía nada
 ni tus clips, y no instala nada hasta que hagas clic.
 
 Si Windows 11 dibuja un borde amarillo en la pantalla, abrí el engranaje y elegí
-`Remove capture border`. El borde nunca aparece en los clips.
+`Remove capture border` o activá `Fix yellow border`, la que aparezca. El borde nunca
+sale en los clips.
 
 ## Problemas
 
