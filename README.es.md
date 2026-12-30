@@ -11,9 +11,7 @@ momentos de tu pantalla; apretás una tecla y se convierten en un MP4.
 [![Build](https://github.com/f1oRi14/clipzy/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/f1oRi14/clipzy/actions/workflows/windows.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**[Descargar para Windows](https://github.com/f1oRi14/clipzy/releases/latest)** · [Read in English](README.md)
-
-<a href="https://youtu.be/UwyT0J2UaYw"><img src="docs/video.jpg" width="640" alt="Mirá el video de clipzy"></a>
+**[Descargar para Windows](https://github.com/f1oRi14/clipzy/releases/latest)** · [Ver el video](https://youtu.be/UwyT0J2UaYw) · [Read in English](README.md)
 
 ![La ventana de clipzy](docs/screenshot.png)
 

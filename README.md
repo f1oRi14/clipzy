@@ -11,9 +11,7 @@ memory; press a key and they become an MP4.
 [![Build](https://github.com/f1oRi14/clipzy/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/f1oRi14/clipzy/actions/workflows/windows.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**[Download for Windows](https://github.com/f1oRi14/clipzy/releases/latest)** · [Leer en español](README.es.md)
-
-<a href="https://youtu.be/UwyT0J2UaYw"><img src="docs/video.jpg" width="640" alt="Watch the clipzy video"></a>
+**[Download for Windows](https://github.com/f1oRi14/clipzy/releases/latest)** · [Watch the video](https://youtu.be/UwyT0J2UaYw) · [Leer en español](README.es.md)
 
 ![The clipzy window](docs/screenshot.png)
 
