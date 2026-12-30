@@ -60,9 +60,14 @@ border is never part of the clips.
 
 ## Problems
 
-[Open an issue](https://github.com/f1oRi14/clipzy/issues/new/choose) with your graphics card,
-your Windows version and the log in `%LOCALAPPDATA%\clipzy\logs`. The log can contain
-your Windows user name in file paths and the names of your audio devices.
+Open the gear menu and choose `Report a problem`. GitHub opens with your version of
+clipzy and Windows, your graphics card and the last warnings already written; you tell
+what happened. Without a GitHub account, `COPY` lets you send it some other way.
+clipzy sends nothing by itself.
+
+If clipzy does not open, [open an issue](https://github.com/f1oRi14/clipzy/issues/new/choose).
+The complete log is in `%LOCALAPPDATA%\clipzy\logs`. It can contain your Windows user
+name and the names of your audio devices.
 `clipzy.exe --compatibility-report` writes a report of the hardware to the same folder.
 
 ## Build

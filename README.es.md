@@ -60,9 +60,14 @@ sale en los clips.
 
 ## Problemas
 
-[Abrí un issue](https://github.com/f1oRi14/clipzy/issues/new/choose) con tu placa de video, tu
-versión de Windows y el log que está en `%LOCALAPPDATA%\clipzy\logs`. El log puede tener
-tu nombre de usuario de Windows en las rutas y los nombres de tus dispositivos de audio.
+Abrí el engranaje y elegí `Report a problem`. Se abre GitHub con tu versión de clipzy y
+de Windows, tu placa de video y los últimos avisos ya escritos; vos contás qué pasó.
+Sin cuenta de GitHub, con `COPY` lo podés mandar de otra forma. clipzy no envía nada
+por su cuenta.
+
+Si clipzy no abre, [abrí un issue](https://github.com/f1oRi14/clipzy/issues/new/choose). El log
+completo está en `%LOCALAPPDATA%\clipzy\logs`. Puede tener tu nombre de usuario de
+Windows y los nombres de tus dispositivos de audio.
 `clipzy.exe --compatibility-report` deja un reporte del hardware en la misma carpeta.
 
 ## Compilar

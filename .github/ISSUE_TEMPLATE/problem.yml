@@ -9,34 +9,13 @@ body:
       description: What you did, what you expected and what you got instead.
     validations:
       required: true
-  - type: input
-    id: version
-    attributes:
-      label: clipzy version
-      description: Gear menu > About clipzy.
-      placeholder: 1.0.0
-    validations:
-      required: true
-  - type: dropdown
-    id: windows
-    attributes:
-      label: Windows
-      options:
-        - Windows 11
-        - Windows 10
-    validations:
-      required: true
-  - type: input
-    id: graphics
-    attributes:
-      label: Graphics card
-      placeholder: NVIDIA RTX 2060, AMD Radeon, Intel...
-    validations:
-      required: true
+  # clipzy writes this field; see report.rs.
   - type: textarea
     id: log
     attributes:
-      label: Log
+      label: Details
       description: >-
-        Drag clipzy.log here. It is in %LOCALAPPDATA%\clipzy\logs. It can contain your
-        Windows user name and the names of your audio devices, and everyone can read it here.
+        In clipzy, open the gear menu and choose "Report a problem" to fill this in. If
+        clipzy does not open, write your version of Windows and your graphics card.
+    validations:
+      required: true

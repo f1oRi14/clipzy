@@ -67,7 +67,7 @@ struct Update {
 pub fn start(ui: &AppWindow) {
     let found: Arc<Mutex<Option<Update>>> = Arc::default();
     ui.on_open_download_page(|| {
-        if let Err(error) = Command::new("explorer").arg(DOWNLOAD_PAGE).spawn() {
+        if let Err(error) = windows_shell::open_page(DOWNLOAD_PAGE) {
             tracing::warn!(%error, "Could not open the download page");
         }
     });

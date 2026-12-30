@@ -40,20 +40,20 @@ use windows::{
         UI::{
             Shell::{
                 NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
-                Shell_NotifyIconW,
+                Shell_NotifyIconW, ShellExecuteW,
             },
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
                 DestroyWindow, DispatchMessageW, EDD_GET_DEVICE_INTERFACE_NAME, GetCursorPos,
                 GetMessageW, HICON, IDI_APPLICATION, LoadIconW, MF_STRING, MSG, PostMessageW,
-                PostThreadMessageW, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow,
-                TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-                WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL,
-                WM_QUIT, WM_RBUTTONUP, WNDCLASSW,
+                PostThreadMessageW, RegisterClassW, RegisterWindowMessageW, SW_SHOWNORMAL,
+                SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+                TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_LBUTTONDBLCLK,
+                WM_LBUTTONUP, WM_NULL, WM_QUIT, WM_RBUTTONUP, WNDCLASSW,
             },
         },
     },
-    core::{BOOL, PCWSTR, w},
+    core::{BOOL, HSTRING, PCWSTR, w},
 };
 
 // Windows 8+ power-broadcast opt-in. Merely owning a hidden top-level HWND is
@@ -203,6 +203,28 @@ pub enum TrayCommand {
 type TraySink = Box<dyn Fn(TrayCommand) + Send>;
 
 static TRAY_SINK: Mutex<Option<TraySink>> = Mutex::new(None);
+/// Opens a web page in the default browser. `explorer.exe` cannot do it: with a long
+/// address it shows the Documents folder.
+pub fn open_page(address: &str) -> Result<(), String> {
+    const SMALLEST_SUCCESS: isize = 33;
+    // SAFETY: the strings live until the call returns.
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from(address),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    if result.0 as isize >= SMALLEST_SUCCESS {
+        Ok(())
+    } else {
+        Err(windows::core::Error::from_thread().to_string())
+    }
+}
+
 /// Identity of the monitor clipzy captures, as last seen by the tray window.
 static PRIMARY_MONITOR: Mutex<Option<String>> = Mutex::new(None);
 

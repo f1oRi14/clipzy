@@ -31,6 +31,7 @@ mod process_usage;
 mod remux;
 mod replay_notification;
 mod replay_save;
+mod report;
 mod runtime;
 mod screen_duplication;
 mod settings;
@@ -108,6 +109,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     });
     connect_border_shortcut(&ui, power_events.clone());
     connect_border_fix(&ui, settings.clone(), power_events.clone());
+    report::connect(&ui, settings.clone());
 
     updates::start(&ui);
     settings.check_folder();

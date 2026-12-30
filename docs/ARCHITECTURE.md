@@ -24,6 +24,7 @@ encoded again, so it takes a moment and does not lose quality.
 | `audio_devices.rs` | The list of audio devices and the chosen ones |
 | `replay_save.rs`, `clip_folder.rs`, `remux.rs`, `mp4_edit_list.rs` | From the hotkey to the file |
 | `updates.rs`, `http.rs` | Looking for a new version and installing it |
+| `report.rs` | The report of a problem, taken from the log |
 | `ui/app.slint` | The window |
 | `crates/clipzy-core` | Settings and buffers, without Windows |
 | `vendor/windows-capture` | Modified copy; see its `CLIPZY_PATCHES.md` |

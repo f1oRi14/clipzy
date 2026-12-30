@@ -77,6 +77,22 @@ impl Settings {
         self.applied.lock().close_to_tray
     }
 
+    /// The settings that matter in the report of a problem.
+    pub fn describe(&self) -> String {
+        let config = self.applied.lock();
+        format!(
+            "{}, {} FPS, {} s, yellow border fix {}",
+            config.resolution.label(),
+            config.frame_rate.value(),
+            config.clip_seconds,
+            if config.yellow_border_fix {
+                "on"
+            } else {
+                "off"
+            },
+        )
+    }
+
     /// `apply_to_runtime` receives the new and the previous configuration.
     pub fn connect(
         &self,

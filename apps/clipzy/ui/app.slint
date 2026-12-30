@@ -655,6 +655,8 @@ export component AppWindow inherits Window {
     in property <string> creator_name: "";
     in-out property <bool> menu_open: false;
     in-out property <bool> about_open: false;
+    in-out property <bool> report_open: false;
+    in property <string> report_text;
     // The window is always dark, also when Windows uses the light theme.
     init => { Palette.color-scheme = ColorScheme.dark; }
     in-out property <bool> start_with_windows: false;
@@ -694,6 +696,8 @@ export component AppWindow inherits Window {
     callback audio_device_selected(AudioMenu, int);
     callback install_update();
     callback open_download_page();
+    callback report_requested();
+    callback open_report_page();
 
     Rectangle {
         background: #080808;
@@ -1032,7 +1036,7 @@ export component AppWindow inherits Window {
             x: root.width - 18px - 240px;
             y: 54px;
             width: 240px;
-            height: root.capture_border_options ? 200px : 162px;
+            height: root.capture_border_options ? 238px : 200px;
             background: #141414;
             border-color: #343434;
             border-width: 1px;
@@ -1104,6 +1108,30 @@ export component AppWindow inherits Window {
                     label: "Close to tray";
                     checked: root.close_to_tray;
                     toggled => { root.close_to_tray_toggled(!root.close_to_tray); }
+                }
+                Rectangle {
+                    height: 36px;
+                    border-radius: 8px;
+                    background: report-touch.has-hover ? #252525 : #141414;
+                    Text {
+                        text: "Report a problem";
+                        color: #dedede;
+                        font-size: 15px;
+                        font-weight: 500;
+                        font-family: "Inter";
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        width: parent.width;
+                        height: parent.height;
+                    }
+                    report-touch := TouchArea {
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => {
+                            root.menu_open = false;
+                            root.report_requested();
+                        }
+                    }
                 }
                 Rectangle {
                     height: 36px;
@@ -1345,6 +1373,143 @@ export component AppWindow inherits Window {
                             width: parent.width * root.update_progress / 100;
                             border-radius: 2px;
                             background: #5fbf7f;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Report card.
+        if root.report_open : Rectangle {
+            property <bool> copied: false;
+            width: root.width;
+            height: root.height;
+            background: #000000b8;
+
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+                clicked => { root.report_open = false; }
+            }
+
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 400px;
+                height: 400px;
+                background: #101010;
+                border-color: #343434;
+                border-width: 1px;
+                border-radius: 15px;
+
+                TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                }
+
+                Text {
+                    y: 22px;
+                    width: parent.width;
+                    text: "Report a problem";
+                    color: #f7f7f7;
+                    font-size: 24px;
+                    font-weight: 700;
+                    font-family: "Prompt";
+                    horizontal-alignment: center;
+                }
+                Text {
+                    x: 24px;
+                    y: 62px;
+                    width: parent.width - 48px;
+                    text: "GitHub opens with these details. You only tell what happened. Everyone can read it, so your name and folders are not included.";
+                    color: #a5a5a5;
+                    font-size: 13px;
+                    font-family: "Inter";
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+
+                Rectangle {
+                    x: 24px;
+                    y: 124px;
+                    width: parent.width - 48px;
+                    height: parent.height - 194px;
+                    background: #0b0b0b;
+                    border-color: #252525;
+                    border-width: 1px;
+                    border-radius: 8px;
+
+                    report-view := Flickable {
+                        x: 12px;
+                        y: 10px;
+                        width: parent.width - 28px;
+                        height: parent.height - 20px;
+                        content-height: report.preferred-height;
+                        report := TextInput {
+                            width: parent.width;
+                            text: root.report_text;
+                            color: #dedede;
+                            font-size: 12px;
+                            font-family: "Inter";
+                            read-only: true;
+                            single-line: false;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if report.preferred-height > report-view.height : Rectangle {
+                        x: parent.width - 8px;
+                        y: report-view.y - report-view.content-y * report-view.height / report.preferred-height;
+                        width: 3px;
+                        height: report-view.height * report-view.height / report.preferred-height;
+                        border-radius: 1.5px;
+                        background: #555555;
+                    }
+                }
+
+                HorizontalLayout {
+                    x: 24px;
+                    y: parent.height - 54px;
+                    width: parent.width - 48px;
+                    height: 32px;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 171px;
+                        border-radius: 8px;
+                        background: copy-touch.has-hover ? #1f1f1f : #151515;
+                        border-color: copy-touch.has-hover ? #555555 : #343434;
+                        border-width: 1px;
+                        Text {
+                            text: copied ? "COPIED" : "COPY";
+                            color: #e7e7e7;
+                            font-size: 12px;
+                            font-weight: 600;
+                            font-family: "Inter";
+                        }
+                        copy-touch := TouchArea {
+                            clicked => {
+                                report.select-all();
+                                report.copy();
+                                report.clear-selection();
+                                copied = true;
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: 171px;
+                        border-radius: 8px;
+                        background: page-touch.has-hover ? #ffffff : #e7e7e7;
+                        Text {
+                            text: "OPEN GITHUB";
+                            color: #090909;
+                            font-size: 12px;
+                            font-weight: 600;
+                            font-family: "Inter";
+                        }
+                        page-touch := TouchArea {
+                            clicked => {
+                                root.report_open = false;
+                                root.open_report_page();
+                            }
                         }
                     }
                 }

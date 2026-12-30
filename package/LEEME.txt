@@ -21,6 +21,8 @@ página. Si no, activá "Fix yellow border".
 Cuando haya una versión nueva vas a ver una flecha verde arriba a la izquierda. Hacé
 clic ahí para actualizar; no hace falta bajar otro ZIP.
 
+Si algo anda mal, abrí el engranaje y elegí "Report a problem".
+
 Para borrarlo, desactivá "Start with Windows", cerralo desde la bandeja y borrá la
 carpeta. Tus clips quedan donde estaban.
 
@@ -33,4 +35,5 @@ Extract the ZIP, open clipzy.exe and wait for SCREEN CAPTURE ACTIVE. Press F8 to
 save what just happened. Click the names next to PC AUDIO and MICROPHONE to choose
 the devices that are recorded. The gear menu can hide the yellow border that Windows
 draws. A green arrow in the top-left corner means that there is a new version: click
-it to update. Free and open source (MIT, see LICENSE.txt).
+it to update. If something goes wrong, choose "Report a problem" in the gear menu.
+Free and open source (MIT, see LICENSE.txt).
