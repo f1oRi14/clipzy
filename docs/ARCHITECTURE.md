@@ -63,7 +63,7 @@ encoded again, so it takes a moment and does not lose quality.
 Change the version in `Cargo.toml`, build, make the ZIP and create a release:
 
 ```powershell
-cargo build --release --locked -p clipzy
+.\scripts\build.ps1
 .\scripts\package.ps1
 gh release create v1.0.0 dist\clipzy-1.0.0.zip target\release\clipzy.exe --notes-file notes.md
 ```

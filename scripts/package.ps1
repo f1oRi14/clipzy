@@ -4,13 +4,16 @@ $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $exe = Join-Path $root "target/release/clipzy.exe"
 if (-not (Test-Path -LiteralPath $exe)) {
-    throw "Build it first: cargo build --release -p clipzy"
+    throw "Build it first: scripts/build.ps1"
 }
 $version = [regex]::Match((Get-Content -Raw (Join-Path $root "Cargo.toml")), '(?m)^version = "(.+?)"').Groups[1].Value
 
 $content = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($exe))
 if ($content.Contains("VCRUNTIME140")) {
-    throw "clipzy.exe needs the Visual C++ runtime. Clear RUSTFLAGS and build again."
+    throw "clipzy.exe needs the Visual C++ runtime. Build it with scripts/build.ps1."
+}
+if ($content.Contains($env:USERPROFILE)) {
+    throw "clipzy.exe has the folders of this PC inside. Build it with scripts/build.ps1."
 }
 
 $zip = Join-Path $root "dist/clipzy-$version.zip"

@@ -14,4 +14,4 @@ jobs:
       - run: cargo fmt -p clipzy -p clipzy-core --check
       - run: cargo clippy --locked -p clipzy -p clipzy-core --all-targets -- -D warnings
       - run: cargo test --locked -p clipzy -p clipzy-core
-      - run: cargo build --release --locked -p clipzy
+      - run: .\scripts\build.ps1

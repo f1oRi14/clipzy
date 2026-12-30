@@ -75,7 +75,7 @@ name and the names of your audio devices.
 With [Rust](https://rustup.rs) and the Visual Studio C++ build tools:
 
 ```powershell
-cargo build --release -p clipzy
+.\scripts\build.ps1
 cargo test -p clipzy -p clipzy-core
 .\scripts\package.ps1
 ```
