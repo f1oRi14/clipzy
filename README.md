@@ -13,6 +13,8 @@ memory; press a key and they become an MP4.
 
 **[Download for Windows](https://github.com/f1oRi14/clipzy/releases/latest)** · [Leer en español](README.es.md)
 
+<a href="https://youtu.be/UwyT0J2UaYw"><img src="docs/video.jpg" width="640" alt="Watch the clipzy video"></a>
+
 ![The clipzy window](docs/screenshot.png)
 
 </div>

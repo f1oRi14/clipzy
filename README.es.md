@@ -13,6 +13,8 @@ momentos de tu pantalla; apretás una tecla y se convierten en un MP4.
 
 **[Descargar para Windows](https://github.com/f1oRi14/clipzy/releases/latest)** · [Read in English](README.md)
 
+<a href="https://youtu.be/UwyT0J2UaYw"><img src="docs/video.jpg" width="640" alt="Mirá el video de clipzy"></a>
+
 ![La ventana de clipzy](docs/screenshot.png)
 
 </div>
