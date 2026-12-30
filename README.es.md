@@ -31,7 +31,7 @@ Con Intel todavía no se probó.
 
 ## Uso
 
-1. Bajá el ZIP desde [Releases](https://github.com/f1oRi14/clipzy/releases/latest), extraelo y
+1. Bajá el EXE desde [Releases](https://github.com/f1oRi14/clipzy/releases/latest), y
    abrí `clipzy.exe`. Windows puede avisar que no conoce el programa, porque no está
    firmado.
 2. Esperá a ver `RECORDING`.
