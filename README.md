@@ -31,8 +31,7 @@ graphics. Intel has not been tried yet.
 
 ## Use
 
-1. Download the ZIP from [Releases](https://github.com/f1oRi14/clipzy/releases/latest), extract
-   it and open `clipzy.exe`. Windows may warn that it does not know the program,
+1. Download the EXE from [Releases](https://github.com/f1oRi14/clipzy/releases/latest), and open `clipzy.exe`. Windows may warn that it does not know the program,
    because it is not signed.
 2. Wait for `RECORDING`.
 3. Press `F8` to save a clip. The key, the folder and everything else can be
