@@ -31,9 +31,9 @@ Con Intel todavía no se probó.
 
 ## Uso
 
-1. Bajá el EXE desde [Releases](https://github.com/f1oRi14/clipzy/releases/latest), y
-   abrí `clipzy.exe`. Windows puede avisar que no conoce el programa, porque no está
-   firmado.
+1. Bajá `clipzy.exe` desde [Releases](https://github.com/f1oRi14/clipzy/releases/latest),
+   guardalo en una carpeta donde vaya a quedar y abrilo. Windows puede avisar que no
+   conoce el programa, porque no está firmado.
 2. Esperá a ver `RECORDING`.
 3. Apretá `F8` para guardar un clip. La tecla, la carpeta y lo demás se cambian
    en la ventana.
