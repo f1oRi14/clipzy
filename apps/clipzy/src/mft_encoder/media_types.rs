@@ -28,9 +28,7 @@ pub(super) fn read_h264_format(
     fps: u32,
     bitrate: u32,
 ) -> Result<Option<H264Format>, String> {
-    // Some hardware MFTs publish the sequence header only after the first
-    // encoded output. Treat an absent header as "not ready" and retain the
-    // encoded samples until the driver exposes it.
+    // Some encoders give the header only after their first image.
     let Ok(current_type) = (unsafe { transform.GetOutputCurrentType(0) }) else {
         return Ok(None);
     };
@@ -87,9 +85,8 @@ pub(super) fn create_h264_output_type(
         .map_err(|error| format!("Could not set H.264 output interlace mode: {error}"))?;
     unsafe { media_type.SetUINT32(&MF_MT_AVG_BITRATE, bitrate) }
         .map_err(|error| format!("Could not set H.264 output bitrate: {error}"))?;
-    // Hardware negotiation prefers High, then Main, then Baseline. The active
-    // hardware path disables B pictures so output timestamps remain
-    // monotonic and the GOP payload can be remuxed without DTS reconstruction.
+    // High compresses best, then Main, then Baseline. Without B pictures the images come
+    // out in order and the MP4 needs no other timestamps.
     unsafe { media_type.SetUINT32(&MF_MT_MPEG2_PROFILE, profile) }
         .map_err(|error| format!("Could not request H.264 profile {profile}: {error}"))?;
     // Maximum frames between keyframes; the encoder may emit clean points sooner.
@@ -103,10 +100,8 @@ pub(super) fn create_h264_output_type(
     Ok(media_type)
 }
 
-/// Commits the output type with the BT.709 studio-range description, so the
-/// stream tells players which conversion clipzy used. The description is
-/// optional: an MFT that rejects it still encodes, and players then assume the
-/// same standard for HD video.
+/// Tells players which colors the video has. An encoder that rejects this still works,
+/// and players then assume the same.
 pub(super) fn commit_h264_output_type(
     transform: &IMFTransform,
     output_type: &IMFMediaType,
@@ -138,9 +133,7 @@ pub(super) fn h264_profile_label(profile: u32) -> &'static str {
     }
 }
 
-/// Reads the profile reported by the transform's active output media type.
-/// A requested Baseline type is not treated as a guarantee unless the MFT
-/// reports that Baseline is actually active.
+/// The profile that the encoder really uses, which may not be the requested one.
 pub(super) fn negotiated_h264_output_profile(transform: &IMFTransform) -> Option<u32> {
     let current_type = unsafe { transform.GetOutputCurrentType(0) }.ok()?;
     unsafe { current_type.GetUINT32(&MF_MT_MPEG2_PROFILE) }.ok()
@@ -216,19 +209,15 @@ pub(super) fn log_rate_control(transform: &IMFTransform) {
     );
 }
 
-/// Apply optional codec controls and read back the active B-picture setting.
-/// Unsupported properties are left at the MFT defaults; they must never
-/// prevent hardware fallback.
+/// Applies the optional settings and reads whether B pictures are off. What the encoder
+/// does not support stays as it was.
 pub(super) fn configure_h264_codec_properties(transform: &IMFTransform, profile: u32) -> bool {
     let Ok(codec_api) = transform.cast::<ICodecAPI>() else {
         tracing::debug!("The encoder has no extra settings");
         return false;
     };
 
-    // B pictures are disabled: clipzy stores H.264 access units
-    // in presentation order and does not reconstruct reordered DTS values.
-    // SetValue returning S_OK is not enough: query the active value after the
-    // media type is committed before treating FIFO output ordering as proven.
+    // Some encoders accept this and ignore it, so it is read back later.
     if unsafe { codec_api.IsSupported(&CODECAPI_AVEncMPVDefaultBPictureCount) }.is_ok() {
         let no_b_frames = VARIANT::from(0_u32);
         if let Err(error) =
@@ -243,9 +232,7 @@ pub(super) fn configure_h264_codec_properties(transform: &IMFTransform, profile:
     let no_b_frames_guaranteed =
         unsafe { codec_api.GetValue(&CODECAPI_AVEncMPVDefaultBPictureCount) }
             .is_ok_and(|count| u32::try_from(&count) == Ok(0) || i32::try_from(&count) == Ok(0));
-    // CABAC is available from Main/High profiles and improves compression
-    // efficiency without changing frame cadence or asking the encoder for a
-    // slower high-complexity preset.
+    // CABAC compresses better at the same speed.
     if unsafe { codec_api.IsSupported(&CODECAPI_AVEncH264CABACEnable) }.is_ok() {
         let cabac_enabled = VARIANT::from(profile != 66);
         if let Err(error) =
@@ -257,13 +244,9 @@ pub(super) fn configure_h264_codec_properties(transform: &IMFTransform, profile:
     no_b_frames_guaranteed
 }
 
-/// The H.264 Baseline profile does not permit B pictures. If a hardware MFT
-/// does not expose a readable/configurable B-picture property, Baseline is the
-/// standards-backed fallback that still permits FIFO input/output association.
-///
-/// For every other profile, the SPS published by the MFT may state that the
-/// stream never reorders pictures. NVIDIA's MFT proves High this way: it accepts
-/// the B-picture setting but does not implement reading it back.
+/// Whether the images come out in the order they went in. Baseline never has B pictures.
+/// For the other profiles, either the encoder says so or the header of the video does:
+/// NVIDIA accepts the setting but cannot read it back.
 pub(super) fn no_b_frames_are_guaranteed(
     active_profile: Option<u32>,
     property_confirmed_zero: bool,
@@ -284,10 +267,7 @@ pub(super) fn negotiated_sps_forbids_reordering(transform: &IMFTransform) -> boo
             .is_some_and(|format| sps_forbids_picture_reordering(&format.sequence_header))
 }
 
-/// Select the most efficient H.264 profile whose zero-B-picture behavior can
-/// actually be guaranteed. High and Main are used only when ICodecAPI confirms
-/// CODECAPI_AVEncMPVDefaultBPictureCount=0 or the published SPS forbids picture
-/// reordering; otherwise continue to Baseline.
+/// Chooses the best profile that surely has no B pictures.
 pub(super) fn set_h264_output_type_best_effort(
     transform: &IMFTransform,
     width: u32,
@@ -300,10 +280,8 @@ pub(super) fn set_h264_output_type_best_effort(
     for profile in [100_u32, 77_u32, 66_u32] {
         let output_type =
             create_h264_output_type(width, height, fps, bitrate, gop_seconds, profile)?;
-        // Some MFTs accept codec API controls only before SetOutputType, while
-        // others reset their controls when the output media type is committed.
-        // Re-apply and read the active value after the output type is committed;
-        // only that post-negotiation query authorizes FIFO PTS reconciliation.
+        // Some encoders accept the settings only before the output type and others
+        // forget them after it. Set them again and trust only this last reading.
         let _no_b_frames_before_type = configure_h264_codec_properties(transform, profile);
         match commit_h264_output_type(transform, &output_type) {
             Ok(()) => {

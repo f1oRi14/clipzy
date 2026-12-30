@@ -1,10 +1,6 @@
-//! Bounded, timestamped PCM audio storage shared by the Windows capture adapter
-//! and replay-save pipeline.
+//! The sound of the last minutes, with the time of each part.
 //!
-//! Audio timestamps use the same absolute 100-nanosecond QPC time base as
-//! Windows Graphics Capture's `SystemRelativeTime`. Samples are normalized to
-//! 48 kHz, stereo, interleaved `f32` before entering this buffer. Device capture,
-//! resampling, AAC encoding, and MP4 muxing live in the Windows adapter.
+//! It is always 48 kHz stereo and uses the same Windows clock as the video.
 
 use std::collections::VecDeque;
 
@@ -15,9 +11,9 @@ const BYTES_PER_SAMPLE: usize = std::mem::size_of::<f32>();
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioChunk {
-    /// Absolute QPC timestamp of the first audio frame, in 100-ns units.
+    /// Time of the first sample on the Windows clock, in units of 100 ns.
     pub start_100ns: i64,
-    /// Interleaved stereo samples normalized to 48 kHz.
+    /// Left and right samples in turns, at 48 kHz.
     pub samples: Vec<f32>,
 }
 
@@ -95,8 +91,7 @@ fn chunks_in_range<'a>(
             continue;
         }
 
-        // Round the start up and the end down to sample boundaries. This never
-        // emits samples outside the requested presentation interval.
+        // Rounded to whole samples inside the requested time.
         let first_frame =
             hns_to_frames_ceil((overlap_start - chunk.start_100ns) as u64).min(chunk.frame_count());
         let end_frame =
@@ -142,10 +137,7 @@ impl std::fmt::Display for AudioBufferError {
 
 impl std::error::Error for AudioBufferError {}
 
-/// A bounded rolling buffer for one audio source (system output OR microphone).
-///
-/// Keep separate instances for the two sources so their timestamps, device
-/// discontinuities, and future gain controls remain independent.
+/// The sound of one source: the PC or the microphone.
 #[derive(Debug, Clone)]
 pub struct AudioBuffer {
     chunks: VecDeque<AudioChunk>,
@@ -248,7 +240,7 @@ impl AudioBuffer {
         })
     }
 
-    /// Invalidates the current capture timeline and releases all retained PCM.
+    /// Empties the buffer and starts a new timeline.
     pub fn clear(&mut self) {
         self.chunks.clear();
         self.current_bytes = 0;

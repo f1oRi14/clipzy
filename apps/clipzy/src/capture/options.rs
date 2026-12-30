@@ -56,6 +56,10 @@ pub(super) fn automatic_bitrate_for_height(target_height: u32, frame_rate: u32) 
 }
 
 impl CaptureOptions {
+    pub(super) fn gop_seconds(&self) -> u32 {
+        (self.segment_duration_ms / 1_000).max(1) as u32
+    }
+
     pub fn from_config(config: &AppConfig) -> Self {
         let frame_rate = u32::from(config.frame_rate.value());
         let target_height = config.resolution.height();

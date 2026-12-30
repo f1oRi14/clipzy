@@ -94,8 +94,7 @@ pub(super) struct AsyncMftEventCallback {
 
 impl IMFAsyncCallback_Impl for AsyncMftEventCallback_Impl {
     fn GetParameters(&self, _flags: *mut u32, _queue: *mut u32) -> windows::core::Result<()> {
-        // E_NOTIMPL asks Media Foundation to use the documented default queue
-        // and callback flags.
+        // Media Foundation uses its own queue then.
         Err(HRESULT(0x8000_4001_u32 as i32).into())
     }
 
@@ -114,8 +113,7 @@ impl IMFAsyncCallback_Impl for AsyncMftEventCallback_Impl {
             decode_async_mft_event(&event)
         })();
 
-        // Never block the Media Foundation callback thread. The diagnostic
-        // receiver is live until drain completion or a timeout.
+        // This thread belongs to Media Foundation and must not wait.
         let _ = self.sender.send(event_result);
         Ok(())
     }
@@ -194,7 +192,7 @@ pub(super) fn process_async_output_once(
 pub(super) enum HardwareInputFormat {
     /// Same byte order as the screen images, so the encoder converts the colors.
     Rgb32,
-    /// Compatibility path for hardware MFTs that only accept planar NV12.
+    /// For encoders that only accept NV12.
     Nv12,
 }
 
@@ -483,8 +481,7 @@ impl AsyncMftH264Encoder {
                 ));
             }
 
-            // Query only after the input media type is committed: other stream
-            // flags are not guaranteed to be accurate before negotiation.
+            // Before the input type is set these flags can be wrong.
             let mut input_info: MFT_INPUT_STREAM_INFO = unsafe { std::mem::zeroed() };
             let input_stream_flags =
                 match unsafe { transform.GetInputStreamInfo(0, &mut input_info) } {
@@ -709,8 +706,8 @@ impl AsyncMftH264Encoder {
                             break;
                         }
                         Ok(EncoderSignal::HaveOutput) => {
-                            // Consume one output for each HAVE_OUTPUT event even
-                            // while discarding data during error recovery.
+                            // Every notice needs its output taken, also when it is
+                            // thrown away.
                             if let Err(error) = self.take_output_sample(self.fps) {
                                 tracing::warn!(%error, "Could not read the last images from the encoder");
                                 break;
@@ -731,8 +728,7 @@ impl AsyncMftH264Encoder {
                     }
                 }
             } else if self.event_request_pending {
-                // If the driver rejected DRAIN, let the currently registered
-                // callback finish once before releasing its callback/state refs.
+                // The encoder rejected the request. Let the pending notice arrive.
                 match self.event_receiver.recv_timeout(Duration::from_secs(2)) {
                     Ok(_) => self.event_request_pending = false,
                     Err(error) => {

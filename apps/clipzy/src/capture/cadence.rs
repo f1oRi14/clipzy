@@ -13,9 +13,8 @@ pub(super) fn idle_repeat_submission_count(
     requested.min(queue_capacity.saturating_sub(queue_depth))
 }
 
-/// Counts newly deferred repeat timestamps without recounting the same
-/// pending source-clock slots on every supervisor wake-up while the encoder
-/// queue remains full. Returns the updated high-water timestamp.
+/// Counts the repeats that the busy encoder made clipzy skip, each of them once. Returns
+/// also the newest one.
 pub(super) fn newly_deferred_repeat_count(
     total_count: usize,
     accepted_count: usize,
@@ -51,20 +50,16 @@ pub(super) fn newly_deferred_repeat_count(
     (newly_deferred, high_watermark)
 }
 
-/// Repeated timestamps stay this far behind the wall-clock projection of the
-/// WGC source clock. WGC frame callbacks can be delivered after the source
-/// timestamp, especially when FrameArrived events are coalesced. A 250 ms guard
-/// keeps the repeat timeline from overtaking a resumed real frame by a few
-/// queued frames; the replay buffer already retains finalization headroom.
+/// Repeats stay this far behind the clock, because an image can arrive some time after
+/// its own timestamp and must not find its place taken.
 pub(super) const IDLE_REPEAT_SAFETY_LAG_100NS: i64 = 2_500_000;
-/// Upper bound of repeated frames queued per supervisor wake-up.
+/// Most images repeated at once.
 pub(super) const IDLE_REPEAT_MAX_BURST: usize = 6;
 /// After a stall longer than this (for example the PC slept) the timeline skips
 /// ahead instead of replaying every missed frame.
 pub(super) const IDLE_REPEAT_MAX_CATCHUP_100NS: i64 = 20_000_000;
-// WGC timestamps can jitter by a fraction of a millisecond around the nominal
-// refresh interval. A strict integer 100 ns deadline can otherwise reject every
-// other frame on a display running just under the configured target rate.
+// Timestamps move a little around their ideal value. Without this margin a screen just
+// below 60 Hz would lose every other image.
 pub(super) const FRAME_PACER_EARLY_TOLERANCE_100NS: i64 = 10_000; // 1 ms
 /// Unused output slots the pacer may still fill later. A game running below or
 /// near the target delivers frames unevenly: one slot stays empty and the next
@@ -92,13 +87,11 @@ pub(super) const SOURCE_SMOOTHING_SLOW_SOURCE_PERCENT: i64 = 90;
 /// A repeated timestamp whose changes cover less than 1/50 of the screen is the
 /// same image with the mouse pointer redrawn, not a new game frame.
 pub(super) const SOURCE_SAME_IMAGE_AREA_DIVISOR: u64 = 50;
-/// Keep a short cadence window so old idle/stall intervals do not distort the
-/// current WGC delivery rate reported by diagnostic heartbeats.
+/// Images used for the recent rates in the log.
 pub(super) const CADENCE_RECENT_INTERVAL_CAPACITY: usize = 300;
 
-/// Measures source-frame timestamp spacing independently of callback CPU time.
-/// WGC timestamps describe when the captured frame was produced; callback arrival
-/// can be delayed by readback work and is therefore a different signal.
+/// Measures the time between images, by their timestamps and by their arrival: they
+/// differ when clipzy or Windows is late.
 #[derive(Default)]
 pub(super) struct SourceCadenceStats {
     previous_timestamp_100ns: Option<i64>,
@@ -260,9 +253,8 @@ impl SourceCadenceStats {
                 if interval > target_interval.saturating_mul(2) {
                     self.intervals_over_2x_target += 1;
                 }
-                // Advance only after a valid positive interval. A repeated or
-                // regressing timestamp must not create a false gap on the
-                // following frame.
+                // A timestamp that repeats or goes back must not look like a gap in the
+                // next image.
                 self.previous_timestamp_100ns = Some(timestamp_100ns);
             }
             _ => {
@@ -318,8 +310,7 @@ impl SourceCadenceStats {
     }
 }
 
-/// Projects the current source-clock position while retaining the configured
-/// guard behind wall clock so a late WGC callback can still be accepted.
+/// Where a repeated image belongs now, with the safety margin.
 pub(super) fn idle_repeat_target_timestamp_100ns(
     anchor_source_timestamp_100ns: i64,
     elapsed_100ns: i64,
@@ -350,17 +341,14 @@ pub(super) fn repeat_schedule(
     Some((first, count))
 }
 
-/// Selects frames on the capture timestamp timeline instead of relying on
-/// WGC's OS-side minimum update interval to produce the configured FPS.
+/// Chooses which images become frames of the video.
 ///
-/// This is important on high-refresh displays: for example, 144 Hz cannot be
-/// downsampled to 60 FPS by requiring every accepted frame to be at least
-/// 16.67 ms after the previous one (that would produce only 48 FPS). Advancing
-/// a fixed deadline preserves the 60 FPS average with alternating 2/3-refresh
-/// source-frame spacing, without duplicating frames or changing timestamps.
+/// A fast screen has images to spare: at 144 Hz, one of every two or three is kept. The
+/// deadline moves one frame at a time and not from the last image, which at 144 Hz would
+/// give 48 FPS instead of 60.
 ///
-/// The deadline may lag behind the source by `FRAME_PACER_CREDIT_INTERVALS`, so
-/// frames of an uneven source below the target rate are kept. The long-term
+/// The deadline may stay behind by `FRAME_PACER_CREDIT_INTERVALS`, so an uneven source
+/// that is not faster than the video keeps its images.
 /// average still cannot exceed the target rate.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct CaptureFramePacer {
@@ -386,11 +374,7 @@ impl CaptureFramePacer {
             return true;
         };
 
-        // Accept a source frame up to 1 ms before the ideal deadline. WGC's
-        // timestamps are quantized/jittered; strict comparison against the
-        // truncated 100 ns frame period can turn a nominal 59.94/60 Hz source
-        // into ~30 FPS by rejecting alternating frames. This tolerance is far
-        // smaller than the 16.67 ms output period and does not synthesize frames.
+        // Up to 1 ms early is still on time. See `FRAME_PACER_EARLY_TOLERANCE_100NS`.
         if timestamp_100ns.saturating_add(FRAME_PACER_EARLY_TOLERANCE_100NS) < next_deadline {
             return false;
         }
@@ -402,8 +386,7 @@ impl CaptureFramePacer {
             return false;
         }
 
-        // Consume exactly one output slot. Slots older than the credit are
-        // forgotten, so a long stall is not followed by a burst of frames.
+        // After a long pause the old deadlines are forgotten, or a burst would follow.
         let oldest_deadline = timestamp_100ns
             .saturating_add(interval_100ns)
             .saturating_sub(interval_100ns.saturating_mul(FRAME_PACER_CREDIT_INTERVALS));

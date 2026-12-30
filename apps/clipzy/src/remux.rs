@@ -241,9 +241,8 @@ fn limit_peaks(blocks: &mut [Vec<f32>], block_frames: usize) {
     }
 }
 
-/// Mix independently timestamped stereo snapshots into one clip-aligned PCM
-/// stream. Missing intervals remain silent; source gains are applied before
-/// summing, and the final limiter prevents integer PCM conversion from clipping.
+/// Mixes both sources in one track that lasts as long as the clip. Where there is no
+/// sound it stays silent.
 fn mix_audio_snapshots(
     system: Option<&AudioSnapshot>,
     microphone: Option<&AudioSnapshot>,
@@ -278,11 +277,7 @@ fn mix_audio_snapshots(
             / i128::from(HNS_PER_SECOND),
     )
     .map_err(|_| "Mixed audio replay is too large".to_owned())?;
-    // 500 ms PCM blocks keep the AAC Sink Writer call count bounded while
-    // preserving enough timestamp granularity for interleaving with video.
-    // The previous 100 ms blocks required about 300 synchronous WriteSample
-    // calls for a 30-second replay. Larger blocks reduce that call count while
-    // preserving the exact frame count and contiguous timestamps.
+    // Half a second of sound per block. Shorter ones made saving slower.
     const MIX_CHUNK_FRAMES: usize = 24_000;
     let system_gain = f32::from(system_gain_percent.min(100)) / 100.0;
     let microphone_gain = f32::from(microphone_gain_percent.min(100)) / 100.0;
@@ -290,8 +285,7 @@ fn mix_audio_snapshots(
     let mut timestamps = Vec::with_capacity(block_count);
     let mut blocks: Vec<Vec<f32>> = Vec::with_capacity(block_count);
 
-    // Mix incrementally in 500 ms blocks. This keeps peak working memory
-    // bounded even when the configured replay duration is several minutes.
+    // By blocks, so a clip of several minutes does not need all its sound in memory.
     for block_start in (0..frame_count).step_by(MIX_CHUNK_FRAMES) {
         let block_frames = (frame_count - block_start).min(MIX_CHUNK_FRAMES);
         let mut mixed = vec![0.0f32; block_frames * 2];

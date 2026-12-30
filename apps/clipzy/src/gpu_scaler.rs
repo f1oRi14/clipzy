@@ -1,12 +1,7 @@
-//! GPU-side BGRA downscaling for the capture pipeline.
+//! Scales the screen images and converts their colors on the graphics card.
 //!
-//! The Windows Graphics Capture surface is scaled by the GPU's fixed-function
-//! D3D11 video processor into a smaller BGRA8 texture *before* the staging
-//! copy. Only the smaller frame crosses to system memory, so 720p and 480p
-//! captures move 2.25x and 5x fewer bytes than a 1080p readback, and the
-//! encoder simply receives smaller frames. When the requested size is not
-//! smaller than the monitor, no scaler is created and the original pipeline
-//! is used unchanged.
+//! Smaller images are cheaper to encode and to copy. If the video has the size of the
+//! monitor there is nothing to scale.
 
 use parking_lot::Mutex;
 use std::{
@@ -62,8 +57,7 @@ pub fn scaled_output_dimensions(
     Some((width, target_height))
 }
 
-/// One reusable D3D11 video processor that scales a BGRA8 texture into a
-/// fixed-size BGRA8 render-target texture on the capture device.
+/// Scales images to a fixed size with the video processor of the graphics card.
 pub struct GpuScaler {
     video_device: ID3D11VideoDevice,
     video_context: ID3D11VideoContext,
@@ -169,8 +163,7 @@ impl GpuScaler {
         let output_view = output_view
             .ok_or_else(|| "D3D11 returned no video processor output view".to_owned())?;
 
-        // Identical (default) color spaces on both sides make this a pure
-        // resample: no RGB range or matrix conversion is applied to the pixels.
+        // The same colors on both sides: this only changes the size.
         let color_space = D3D11_VIDEO_PROCESSOR_COLOR_SPACE::default();
         let rectangle = RECT {
             left: 0,
@@ -214,7 +207,7 @@ impl GpuScaler {
         })
     }
 
-    /// Scaled BGRA8 texture. It is rewritten by every `scale` call.
+    /// The scaled image. The next `scale` call replaces it.
     pub fn output_texture(&self) -> &ID3D11Texture2D {
         &self.output_texture
     }
@@ -967,11 +960,9 @@ mod tests {
     }
 }
 
-/// D3D11 BGRA8 -> NV12 converter. It also scales when the source and
-/// the output have different sizes, in the same GPU pass. The default `convert` path keeps
-/// its existing reusable output texture for the readback pipeline;
-/// diagnostic or asynchronous consumers can allocate independent destinations
-/// with `create_surface` and write into them with `convert_into`.
+/// Converts BGRA images to NV12, the format of the encoders, and scales them in the same
+/// pass. `convert` always uses the same output; `convert_into` writes to a surface made
+/// with `create_surface`.
 pub struct GpuNv12Converter {
     device: ID3D11Device,
     device_context: ID3D11DeviceContext,
@@ -1020,9 +1011,7 @@ fn video_processor_forced() -> bool {
     cfg!(test) && std::env::var_os("CLIPZY_TEST_VIDEO_PROCESSOR").is_some()
 }
 
-/// One independently allocated NV12 output surface for asynchronous consumers.
-/// The texture and its processor output view are kept together so a caller can
-/// submit the texture to Media Foundation without the converter ever reusing it.
+/// An NV12 image with the view that the video processor needs to write to it.
 pub struct GpuNv12Surface {
     texture: ID3D11Texture2D,
     output_view: ID3D11VideoProcessorOutputView,
@@ -1035,10 +1024,8 @@ impl GpuNv12Surface {
     }
 }
 
-/// Lifecycle states for one slot in the diagnostic bounded NV12 surface pool.
-/// A slot is never returned to `Free` by input acceptance or input-credit events;
-/// only a PTS-matched, completed MFT ProcessOutput may release it. Encoders that
-/// keep input samples (AMD) must also have released theirs.
+/// What is happening with a surface. It becomes free only when its output came out and
+/// the encoder released the image, which AMD encoders do later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GpuSurfaceSlotState {
     Free,
@@ -1049,15 +1036,14 @@ pub enum GpuSurfaceSlotState {
     SubmittedToMft {
         timestamp_100ns: i64,
     },
-    /// The output is complete, but the MFT has not let go of its input sample.
+    /// The output came out, but the encoder still holds the image.
     HeldByMft {
         timestamp_100ns: i64,
     },
     Quarantined,
 }
 
-/// CPU-side ownership ledger for a bounded collection of GPU surfaces.
-/// The actual D3D11 textures remain owned by the WGC capture handler.
+/// Knows which surfaces are in use. The textures belong to the capture.
 #[derive(Debug)]
 pub struct GpuNv12PoolLedger {
     states: Vec<GpuSurfaceSlotState>,
@@ -1109,11 +1095,9 @@ impl GpuNv12PoolLedger {
         })
     }
 
-    /// Non-blocking slot acquisition. Returns `None` when all slots are busy
-    /// or quarantined; capture must drop the frame instead of waiting.
+    /// Never waits: `None` means that every surface is in use.
     pub fn try_acquire(&mut self) -> Option<usize> {
-        // Round-robin selection prevents a quickly recycled low-index slot
-        // from starving the remaining surfaces when the MFT has low latency.
+        // Take turns, so that all of them are used.
         let capacity = self.states.len();
         let index = (0..capacity)
             .map(|offset| (self.next_acquisition_index + offset) % capacity)
@@ -1226,9 +1210,7 @@ impl GpuNv12PoolLedger {
         }
     }
 
-    /// Cancel a ready-but-not-yet-submitted frame when the encoder's
-    /// bounded command queue rejects it. This is safe because ProcessInput has
-    /// not been called, so the MFT has never observed the surface.
+    /// Frees a surface that did not fit in the queue. The encoder never saw it.
     pub fn cancel_ready_submission(
         &mut self,
         slot: usize,
@@ -1248,7 +1230,7 @@ impl GpuNv12PoolLedger {
         }
     }
 
-    /// Release only the exact slot/PTS pair whose output has completed.
+    /// Frees the surface whose output came out.
     pub fn release_matched_output(
         &mut self,
         slot: usize,
@@ -1314,9 +1296,8 @@ impl GpuNv12PoolLedger {
         Ok(())
     }
 
-    /// Permanently quarantine every non-free slot after an encoder/capture
-    /// failure. A slot with uncertain GPU/MFT ownership must never be reused.
-    /// Returns the number of slots newly quarantined by this operation.
+    /// After a failure the encoder may still be using these surfaces, so they are not
+    /// used again. Returns how many.
     pub fn quarantine_busy_slots(&mut self) -> usize {
         let mut quarantined = 0usize;
         for state in &mut self.states {
@@ -1587,8 +1568,7 @@ impl GpuNv12Converter {
         self.output_desc
     }
 
-    /// Allocate an independent NV12 surface with caller-selected bind flags.
-    /// RENDER_TARGET is always included because the video processor writes to it.
+    /// Creates a surface with these bind flags. The video processor also writes to it.
     pub fn create_surface(&self, bind_flags: u32) -> Result<GpuNv12Surface, String> {
         let mut desc = self.output_desc;
         desc.BindFlags = bind_flags | D3D11_BIND_RENDER_TARGET.0 as u32;
@@ -1647,12 +1627,12 @@ impl GpuNv12Converter {
                 .CopyResource(&destination.texture, &source.texture)
         };
     }
-    /// Convert one BGRA source frame into the converter's output.
+    /// Converts an image into the output of the converter.
     pub fn convert(&self, source: &ID3D11Texture2D) -> Result<(), String> {
         self.convert_with_output_view(source, &self.output_view, self.output_planes.as_ref())
     }
 
-    /// Convert one BGRA source frame into an independent destination surface.
+    /// Converts an image into another surface.
     pub fn convert_into(
         &self,
         source: &ID3D11Texture2D,
@@ -1686,7 +1666,7 @@ impl GpuNv12Converter {
             .unwrap_or_default()
     }
 
-    /// Submit queued video-processor commands before another consumer uses them.
+    /// Sends the work to the graphics card before someone else uses the result.
     pub fn flush(&self) {
         unsafe { self.device_context.Flush() };
     }

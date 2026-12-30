@@ -41,8 +41,7 @@ fn warp_readback_ring_capacity(width: u32, height: u32) -> usize {
     } else if width <= 2560 && height <= 1440 {
         2
     } else {
-        // A single 4K BGRA staging surface is already about 31.6 MiB. WARP
-        // runs this path in system memory, so avoid multiplying that footprint.
+        // A 4K image takes 32 MiB, and here all of them use ordinary memory.
         1
     }
 }
@@ -69,7 +68,7 @@ pub(super) fn readback_ring_capacity_for_device(
     }
 }
 
-/// Timestamp metadata for a copy submitted to the GPU but not yet ready to map.
+/// A copy that has not finished.
 struct PendingReadback {
     source_timestamp_100ns: i64,
     duration_100ns: i64,
@@ -121,8 +120,7 @@ impl GpuCopyTimingQueries {
     }
 }
 
-/// Convert GPU timestamp ticks to nanoseconds only when the interval and
-/// frequency have already been validated by the matching disjoint query.
+/// Converts the ticks of the graphics card to nanoseconds, if they are valid.
 fn gpu_timestamp_delta_to_ns(start: u64, end: u64, frequency_hz: u64) -> Option<u64> {
     if frequency_hz == 0 || end < start {
         return None;
@@ -196,8 +194,7 @@ pub(super) enum ReadbackPoll {
     Frame(ReadbackFrame),
 }
 
-/// Bilinearly resizes a BGRA frame in system memory. This is used only when
-/// WGC must run on WARP and the D3D11 video processor is unavailable.
+/// Scales an image with the processor, for PCs without a usable graphics card.
 pub(super) fn resize_bgra_bilinear(
     source: &[u8],
     source_pitch: u32,
@@ -371,10 +368,6 @@ impl ReusableStagingReadback {
         self.width == desc.Width && self.height == desc.Height && self.format == desc.Format
     }
 
-    pub(super) fn capacity(&self) -> usize {
-        self.slots.len()
-    }
-
     pub(super) fn pending_len(&self) -> usize {
         self.pending_order.len()
     }
@@ -448,8 +441,7 @@ impl ReusableStagingReadback {
         if completed == 0 {
             return Ok(ReadbackPoll::NotReady);
         }
-        // Timestamp when the CPU first observes the EVENT query as complete.
-        // This is queue-age/polling delay, not GPU execution duration.
+        // Includes the wait until clipzy asked, not only the copy.
         let observed_ready_at = Instant::now();
         let gpu_copy_duration_ns = self.slots[index]
             .gpu_timing
@@ -675,8 +667,7 @@ mod tests {
 
     #[test]
     fn nv12_readback_packs_padded_luma_and_chroma_rows() {
-        // 4x2 NV12 has three rows (two Y + one interleaved UV). Simulate an
-        // eight-byte D3D11 row pitch with four visible bytes per row.
+        // Four bytes of image in rows of eight.
         let mapped = [
             1, 2, 3, 4, 90, 91, 92, 93, 5, 6, 7, 8, 94, 95, 96, 97, 9, 10, 11, 12, 98, 99, 100, 101,
         ];

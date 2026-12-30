@@ -1,5 +1,4 @@
-//! Platform-independent conversion of WASAPI endpoint PCM packets to clipzy's
-//! canonical 48 kHz, stereo, interleaved f32 representation.
+//! Converts the sound of any device to 48 kHz stereo.
 
 use crate::audio_buffer::{AUDIO_CHANNELS, AUDIO_SAMPLE_RATE_HZ};
 
@@ -19,9 +18,9 @@ pub struct PcmFormat {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct NormalizedAudio {
-    /// QPC-aligned start timestamp in 100-nanosecond units.
+    /// Start time on the Windows clock, in units of 100 ns.
     pub start_100ns: u64,
-    /// Interleaved stereo f32 samples at 48 kHz.
+    /// Left and right samples in turns, at 48 kHz.
     pub samples: Vec<f32>,
 }
 
@@ -31,9 +30,8 @@ impl NormalizedAudio {
     }
 }
 
-/// Stateful streaming normalizer. Keep one instance per WASAPI source for the
-/// lifetime of that capture stream so resampling phase and edge samples survive
-/// packet boundaries.
+/// Converts a source packet by packet. Use the same one for the whole source, or there
+/// would be a click between packets.
 #[derive(Debug, Clone)]
 pub struct StreamingAudioNormalizer {
     sample_rate_hz: u32,
@@ -63,9 +61,8 @@ impl StreamingAudioNormalizer {
         })
     }
 
-    /// Decode and append one endpoint packet, emitting only samples for which
-    /// both interpolation endpoints are available. The final input frame is
-    /// retained and paired with the first frame of the next packet.
+    /// Converts one packet. Its last sample waits for the next packet, because the
+    /// samples in between need both.
     pub fn push_packet(
         &mut self,
         format: &PcmFormat,

@@ -27,19 +27,16 @@ impl BufferLimits {
     }
 }
 
-/// Tracks the lifetime of one buffer session directory. Disk-backed segments
-/// keep this object alive, so an in-flight save snapshot remains readable even
-/// if the capture buffer itself is restarted or dropped.
+/// The folder of one recording. It stays while a clip is using its files, even if
+/// capture restarted.
 #[derive(Debug)]
 struct TempSession {
-    // TempDir creates a collision-resistant directory atomically and removes it
-    // only when the buffer and every in-flight snapshot release this Arc.
+    // Deletes the folder when nobody uses it any more.
     dir: tempfile::TempDir,
 }
 
-/// RAM accounting follows the payload's actual lifetime, not just its time in
-/// the ring. A save snapshot may keep an evicted payload alive; that memory
-/// must continue counting against the hard RAM budget until the last Arc drops.
+/// Counts the RAM of a segment until nobody uses it: a clip that is being saved can keep
+/// segments that already left the replay.
 #[derive(Debug)]
 struct MemoryPayload {
     bytes: Box<[u8]>,
@@ -65,8 +62,7 @@ impl Drop for MemoryPayload {
     }
 }
 
-/// A disk segment deletes its own file only when the ring and all snapshots
-/// have released it. The disk budget is released at the same time.
+/// Deletes its file when neither the replay nor a clip uses it.
 #[derive(Debug)]
 struct DiskPayload {
     path: PathBuf,
@@ -114,8 +110,7 @@ impl Segment {
     }
 }
 
-/// A stable reference to a segment selected for a save operation. The payload
-/// is reference-counted, so it remains available if the live ring evicts it.
+/// A piece of the replay, which stays available although the replay drops it.
 #[derive(Debug, Clone)]
 pub struct SegmentRef {
     pub sequence: u64,
@@ -144,8 +139,7 @@ impl SegmentRef {
         matches!(&self.storage, SegmentStorage::Disk(_))
     }
 
-    /// Convenience for tests/small segments. The muxer should stream
-    /// one segment at a time instead of materializing the full replay in RAM.
+    /// The encoded segment. Read one at a time: a long replay does not fit in memory.
     pub fn read_bytes(&self) -> Result<Vec<u8>, BufferError> {
         match &self.storage {
             SegmentStorage::Memory(payload) => Ok(payload.bytes.to_vec()),
@@ -167,8 +161,7 @@ pub struct BufferSnapshot {
 }
 
 impl BufferSnapshot {
-    /// Returns the first interval not covered by any selected GOP. This checks
-    /// both the requested boundaries and continuity between segments.
+    /// The first part of the requested time without video.
     pub fn first_uncovered_interval_ms(&self) -> Option<(u64, u64)> {
         let mut covered_until = self.requested_start_ms;
         for segment in &self.segments {
@@ -203,21 +196,16 @@ impl BufferSnapshot {
         }
     }
 
-    /// A snapshot is complete only if every millisecond in the requested range
-    /// is covered, including the boundaries and all intervals between GOPs.
+    /// Whether there is video for all the requested time.
     pub fn is_complete(&self) -> bool {
         self.first_uncovered_interval_ms().is_none()
     }
 }
 
-/// Hybrid circular storage for already-encoded, independently decodable GOP
-/// segments. The encoder must start every segment with an IDR/keyframe and keep
-/// the same codec configuration during a recording.
+/// The replay: encoded segments of about two seconds that can be played on their own.
 ///
-/// Recent segments remain in RAM while the live + snapshot-pinned payloads fit
-/// the RAM budget. Old in-ring segments spill to this session's private temp
-/// directory before RAM is exceeded. Payloads pinned by a save snapshot remain
-/// charged to the relevant budget until that snapshot releases them.
+/// The newest ones stay in RAM and the older ones go to a temporary folder. Those that a
+/// clip is using count for the limits until the clip is saved.
 ///
 /// Capture can stop for a moment and continue, for example when the main monitor
 /// changes. Each of those recordings adds to the same timeline.
@@ -229,9 +217,8 @@ pub struct CircularBuffer {
     next_sequence: u64,
     recording: u32,
     last_end_ms: Option<u64>,
-    /// WGC's absolute SystemRelativeTime/QPC timestamp for the first frame in
-    /// this buffer timeline. Replay requests use the same clock to map the
-    /// WM_HOTKEY message timestamp to the encoder's relative millisecond axis.
+    /// The Windows clock (QPC) at the start of the timeline. The hotkey uses the same
+    /// clock, so its moment can be found in the video.
     timeline_origin_100ns: Option<i64>,
     timeline_generation: u64,
     session: Arc<TempSession>,
@@ -330,33 +317,27 @@ impl CircularBuffer {
         self.segments.len()
     }
 
-    /// End timestamp of the most recently committed (closed) GOP.
-    /// This is the newest timestamp that can be snapshotted without waiting
-    /// for the encoder to close its currently open GOP.
+    /// End of the newest complete segment.
     pub fn latest_end_ms(&self) -> Option<u64> {
         self.last_end_ms
     }
 
-    /// Identifies the current timestamp sequence. It advances whenever the
-    /// buffer is cleared for a new encoder/capture timeline.
+    /// Changes when the replay is emptied and its timeline starts again.
     pub fn timeline_generation(&self) -> u64 {
         self.timeline_generation
     }
 
-    /// Establishes the absolute WGC/QPC origin for the current capture
-    /// timeline. The first observed frame wins; subsequent calls are ignored.
+    /// Sets the start of the timeline. Only the first image does it.
     pub fn set_timeline_origin_100ns(&mut self, origin_100ns: i64) {
         self.timeline_origin_100ns.get_or_insert(origin_100ns);
     }
 
-    /// Returns the absolute QPC origin associated with the current video timeline.
+    /// The Windows clock at the start of the timeline.
     pub fn timeline_origin_100ns(&self) -> Option<i64> {
         self.timeline_origin_100ns
     }
 
-    /// Converts an absolute WGC SystemRelativeTime timestamp to the buffer's
-    /// relative millisecond clock. `None` means the origin is not ready or the
-    /// timestamp predates this capture timeline.
+    /// Converts a moment of the Windows clock to the timeline. `None` before it started.
     pub fn system_timestamp_to_elapsed_ms(&self, timestamp_100ns: i64) -> Option<u64> {
         let origin_100ns = self.timeline_origin_100ns?;
         let elapsed_100ns = timestamp_100ns.checked_sub(origin_100ns)?;
@@ -370,12 +351,8 @@ impl CircularBuffer {
         self.session.dir.path()
     }
 
-    /// Drops every segment currently retained by the live ring and starts a
-    /// fresh timestamp sequence. Existing snapshots remain valid because their
-    /// payload references are independently reference-counted.
-    ///
-    /// This is used after the PC sleeps: what was recorded before is not part of
-    /// what is happening now.
+    /// Empties the replay and starts a new timeline, for example after the PC sleeps.
+    /// Clips that are being saved keep their segments.
     pub fn clear(&mut self) {
         self.segments.clear();
         self.last_end_ms = None;
@@ -401,9 +378,7 @@ impl CircularBuffer {
         }
     }
 
-    /// Adds one encoded segment. The segment boundary must be independently
-    /// decodable; non-keyframe starts are rejected rather than silently creating
-    /// clips that begin with corrupted or missing pictures.
+    /// Adds a segment. It must start with a keyframe, or the clip would begin broken.
     pub fn push_segment(
         &mut self,
         start_ms: u64,
@@ -443,9 +418,8 @@ impl CircularBuffer {
         Ok(sequence)
     }
 
-    /// Returns the GOP-aligned snapshot needed for a save request. The MP4
-    /// writer keeps complete GOPs for decoder safety and uses a presentation
-    /// edit list to hide samples outside the requested interval.
+    /// The segments for a clip. They can start before the requested moment; the MP4
+    /// hides what is left over.
     pub fn snapshot(
         &self,
         end_ms: u64,
@@ -472,10 +446,8 @@ impl CircularBuffer {
         Some(start_ms)
     }
 
-    /// Returns the GOP-aligned snapshot intersecting an explicit timestamp
-    /// range. This is used for consecutive clips, where the next clip starts at
-    /// the exact end of the previous accepted replay instead of repeating the
-    /// configured pre-roll window.
+    /// The segments between two moments. A clip that follows another one starts where
+    /// that one ended.
     pub fn snapshot_range(
         &self,
         requested_start_ms: u64,
@@ -573,8 +545,7 @@ impl CircularBuffer {
         };
         let disk_payload = self.write_disk_segment(segment.sequence, &memory_payload.bytes)?;
 
-        // A save snapshot may still hold the old MemoryPayload. Its RAM charge
-        // is released only when the final Arc goes away.
+        // A clip may still be using it, so its RAM is released later.
         self.segments[index].storage = disk_payload;
         Ok(true)
     }
@@ -612,9 +583,8 @@ impl CircularBuffer {
             let _ = fs::remove_file(&path);
             return Err(BufferError::Io { path, source });
         }
-        // do not fsync every transient GOP. These files are a
-        // disposable replay cache, not durable user output; forcing disk flushes
-        // here would create unnecessary background I/O during gameplay.
+        // Not forced to the disk: these files are temporary and it would slow down the
+        // game.
         drop(file);
 
         self.disk_usage.fetch_add(byte_len, Ordering::AcqRel);
@@ -633,7 +603,7 @@ impl CircularBuffer {
             .is_some_and(|segment| segment.end_ms() <= cutoff_ms)
         {
             self.segments.pop_front();
-            // Segment payload lifetime and accounting are handled by Drop.
+            // Each segment releases its own memory and file.
         }
     }
 }
@@ -1117,8 +1087,7 @@ mod tests {
         assert_eq!(buffer.segment_count(), 0);
         assert_eq!(buffer.memory_bytes(), 0);
         assert_eq!(buffer.disk_bytes(), 0);
-        // The new backend has its own monotonic timeline, so a segment can
-        // begin at zero even though the old backend had already advanced.
+        // The new encoder starts again from zero.
         buffer
             .push_segment(0, 1_000, true, b"replacement".to_vec())
             .unwrap();
@@ -1136,7 +1105,7 @@ mod tests {
         buffer.clear();
 
         assert_eq!(buffer.segment_count(), 0);
-        // The payload is still charged while the snapshot holds its Arc.
+        // The snapshot still uses it.
         assert_eq!(buffer.memory_bytes(), b"data".len() as u64);
         assert_eq!(snapshot.segments[0].read_bytes().unwrap(), b"data");
         drop(snapshot);
