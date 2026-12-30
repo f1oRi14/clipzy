@@ -473,7 +473,7 @@ mod tests {
     }
 
     #[test]
-    fn retired_resolution_and_frame_rate_options_migrate_to_supported_values() {
+    fn retired_resolutions_become_supported_ones() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("settings.json");
         fs::write(
@@ -495,7 +495,7 @@ mod tests {
     }
 
     #[test]
-    fn supported_resolutions_round_trip_and_unknown_values_are_rejected() {
+    fn unknown_resolutions_are_rejected() {
         for resolution in Resolution::ALL {
             let json = serde_json::to_string(&resolution).unwrap();
             let parsed: Resolution = serde_json::from_str(&json).unwrap();
@@ -549,7 +549,7 @@ mod tests {
     }
 
     #[test]
-    fn semantically_invalid_settings_are_preserved_and_defaults_are_returned() {
+    fn invalid_settings_are_kept_aside() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("settings.json");
         let invalid = r#"{"clip_seconds": 999, "save_directory": "Videos/clipzy", "hotkey": "F8"}"#;
@@ -570,7 +570,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_settings_file_returns_defaults_without_creating_a_file() {
+    fn missing_settings_use_the_defaults() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("settings.json");
 
@@ -637,7 +637,7 @@ mod tests {
     }
 
     #[test]
-    fn hotkey_validation_rejects_modifier_only_duplicate_and_unknown_chords() {
+    fn invalid_hotkeys_are_rejected() {
         let mut config = AppConfig::default();
         config.hotkey = "CTRL + ALT".to_owned();
         assert!(matches!(config.validate(), Err(ConfigError::InvalidHotkey)));

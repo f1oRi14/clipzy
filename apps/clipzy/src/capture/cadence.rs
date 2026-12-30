@@ -547,7 +547,7 @@ mod tests {
     }
 
     #[test]
-    fn idle_repeat_backpressure_deferral_counter_does_not_recount_same_timestamps() {
+    fn a_skipped_repeat_is_counted_once() {
         let (first_count, high_watermark) = newly_deferred_repeat_count(6, 3, 1_000, 100, None);
         assert_eq!(first_count, 3);
         assert_eq!(high_watermark, Some(1_500));
@@ -837,7 +837,7 @@ mod tests {
     }
 
     #[test]
-    fn source_cadence_counts_long_gaps_and_ignores_non_monotonic_intervals() {
+    fn cadence_counts_gaps_and_ignores_time_going_back() {
         let mut cadence = SourceCadenceStats::default();
         for timestamp in [0, 166_667, 500_001, 400_000, 666_668] {
             cadence.record(timestamp, 60);
@@ -850,7 +850,7 @@ mod tests {
     }
 
     #[test]
-    fn repeated_source_timestamp_does_not_create_a_false_gap_afterward() {
+    fn a_repeated_timestamp_is_not_a_gap() {
         let mut cadence = SourceCadenceStats::default();
         for timestamp in [0, 166_667, 166_667, 333_334] {
             cadence.record(timestamp, 60);
@@ -863,7 +863,7 @@ mod tests {
     }
 
     #[test]
-    fn callback_arrival_cadence_is_measured_separately_from_source_timestamps() {
+    fn arrival_and_timestamps_are_measured_apart() {
         let mut cadence = SourceCadenceStats::default();
         let start = Instant::now();
         cadence.record_callback_start(start);
@@ -876,7 +876,7 @@ mod tests {
     }
 
     #[test]
-    fn recent_cadence_excludes_old_idle_gaps_but_lifetime_max_preserves_them() {
+    fn recent_cadence_forgets_old_gaps() {
         let mut cadence = SourceCadenceStats::default();
         cadence.record(0, 60);
         cadence.record(14_229_225, 60); // 1.4229 s idle/stall interval.
@@ -906,7 +906,7 @@ mod tests {
     }
 
     #[test]
-    fn recent_pacer_window_handles_a_single_decision_without_division_by_zero() {
+    fn pacer_window_works_with_one_decision() {
         let mut cadence = SourceCadenceStats::default();
         cadence.record_pacer_decision(123, true);
         assert_eq!(cadence.recent_pacer_decision_counts(), (1, 0));
@@ -914,7 +914,7 @@ mod tests {
     }
 
     #[test]
-    fn frame_pacer_converts_144_hz_source_to_sixty_without_48_fps_aliasing() {
+    fn pacer_turns_144_hz_into_60_fps() {
         let mut pacer = CaptureFramePacer::default();
         let source_interval_100ns = 10_000_000_i64 / 144;
         let accepted = (0_i64..144)
@@ -940,7 +940,7 @@ mod tests {
     }
 
     #[test]
-    fn frame_pacer_preserves_near_sixty_hz_source_with_timestamp_jitter() {
+    fn pacer_keeps_every_frame_of_a_59_94_hz_screen() {
         let mut pacer = CaptureFramePacer::default();
         let mut timestamp = 0_i64;
         let mut accepted = 0;
@@ -958,7 +958,7 @@ mod tests {
     }
 
     #[test]
-    fn frame_pacer_keeps_uneven_frames_from_a_source_below_the_target() {
+    fn pacer_keeps_uneven_frames_of_a_slow_source() {
         // 50 FPS on average, but every other frame arrives late: 12 ms, 28 ms.
         let mut pacer = CaptureFramePacer::default();
         let mut timestamp = 0_i64;
@@ -1004,7 +1004,7 @@ mod tests {
     }
 
     #[test]
-    fn frame_pacer_rejects_duplicate_timestamps_and_does_not_burst_after_stalls() {
+    fn pacer_does_not_burst_after_a_stall() {
         let mut pacer = CaptureFramePacer::default();
         assert!(pacer.should_accept(0, 60));
         assert!(!pacer.should_accept(0, 60));

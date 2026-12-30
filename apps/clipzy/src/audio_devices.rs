@@ -216,7 +216,7 @@ mod tests {
     /// `cargo test -p clipzy every_listed_device -- --ignored --nocapture`
     #[test]
     #[ignore = "needs an audio device"]
-    fn every_listed_device_can_be_found_and_a_missing_one_uses_the_default() {
+    fn a_missing_device_uses_the_default() {
         let _com = ComApartment::initialize().unwrap();
         let finder = DeviceFinder::new().unwrap();
         for source in [AudioSource::SystemOutput, AudioSource::Microphone] {

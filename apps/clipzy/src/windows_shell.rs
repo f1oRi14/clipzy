@@ -679,7 +679,7 @@ mod tests {
     }
 
     #[test]
-    fn startup_command_quotes_the_executable_and_requests_a_minimized_start() {
+    fn startup_command_is_quoted_and_minimized() {
         let value = startup_command_value(Path::new(r"C:\Program Files\clipzy\clipzy.exe"));
         assert_eq!(
             value,

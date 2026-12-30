@@ -11,7 +11,7 @@ fn gpu_surface_pool_covers_an_idle_burst_and_stays_bounded_at_4k() {
 }
 
 #[test]
-fn gpu_surface_route_is_preferred_by_default_and_can_be_overridden() {
+fn gpu_route_is_the_default() {
     assert!(gpu_surface_capture_preferred_from_env(None));
     for value in ["1", "true", "TRUE", "yes", "on", " On ", "auto", "prefer"] {
         assert!(

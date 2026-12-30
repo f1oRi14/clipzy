@@ -382,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn retention_removes_expired_chunks_and_trims_the_oldest_partial_chunk() {
+    fn old_sound_is_removed() {
         let mut buffer = AudioBuffer::new(1_000, 1_000_000);
         buffer.push(chunk(0, 48_000)).unwrap();
         buffer.push(chunk(1_000, 480)).unwrap();

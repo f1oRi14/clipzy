@@ -18,7 +18,7 @@ encoded again, so it takes a moment and does not lose quality.
 | `runtime.rs`, `settings.rs` | What the window controls |
 | `capture.rs`, `capture/` | Screen images, their timing and recovery |
 | `screen_duplication.rs` | Capture for Windows 10 |
-| `gpu_scaler.rs`, `nv12_shader.rs` | Size and color conversion |
+| `gpu_scaler.rs`, `gpu_scaler/`, `nv12_shader.rs` | Size and color conversion |
 | `mft_encoder.rs`, `mft_encoder/` | H.264 encoders |
 | `audio_capture.rs` | PC audio and microphone |
 | `audio_devices.rs` | The list of audio devices and the chosen ones |

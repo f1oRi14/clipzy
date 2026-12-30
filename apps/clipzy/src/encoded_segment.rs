@@ -289,7 +289,7 @@ mod tests {
     }
 
     #[test]
-    fn segment_duration_uses_aligned_endpoints_to_avoid_millisecond_gaps() {
+    fn segments_leave_no_millisecond_gaps() {
         let mut segment = sample_segment();
         segment.samples[0].pts_100ns = 9_999;
         segment.samples[0].duration_100ns = 10_002;

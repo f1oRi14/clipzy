@@ -56,7 +56,7 @@ fn gpu_pool_failure_guard_quarantines_busy_slots_on_drop() {
 }
 
 #[test]
-fn reusable_input_sample_requires_explicit_mft_ownership_contract() {
+fn samples_are_reused_only_if_the_encoder_allows_it() {
     let no_addref = MFT_INPUT_STREAM_DOES_NOT_ADDREF_FLAG;
     let provides_output_samples = MFT_OUTPUT_STREAM_PROVIDES_SAMPLES_FLAG;
     let can_provide_output_samples = MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES_FLAG;
@@ -104,7 +104,7 @@ fn encoder_telemetry_snapshot_reports_queue_and_output_counters() {
 }
 
 #[test]
-fn active_baseline_profile_guarantees_no_b_frames_without_codec_api_support() {
+fn baseline_never_has_b_frames() {
     assert!(no_b_frames_are_guaranteed(Some(66), false, false));
     assert!(!no_b_frames_are_guaranteed(None, false, false));
 }
@@ -557,7 +557,7 @@ fn cpu_conversion_uses_bt709_studio_range() {
 }
 
 #[test]
-fn direct_nv12_writer_matches_allocating_converter_with_padded_bgra_rows() {
+fn both_nv12_writers_give_the_same_image() {
     let frame = RawFrame {
         timestamp_100ns: 123,
         duration_100ns: 166_667,
@@ -660,7 +660,7 @@ fn hardware_probe_frame_has_valid_nv12_layout() {
 }
 
 #[test]
-fn hardware_output_pts_uses_fifo_input_time_when_no_b_frames_are_confirmed() {
+fn output_takes_the_input_time_without_b_frames() {
     let mut sample = H264Sample {
         pts_100ns: 0,
         duration_100ns: 166_667,
@@ -677,7 +677,7 @@ fn hardware_output_pts_uses_fifo_input_time_when_no_b_frames_are_confirmed() {
 }
 
 #[test]
-fn hardware_output_pts_is_not_rewritten_without_no_b_frame_guarantee() {
+fn output_keeps_its_time_with_possible_b_frames() {
     let mut sample = H264Sample {
         pts_100ns: 500_000,
         duration_100ns: 166_667,

@@ -685,7 +685,7 @@ mod tests {
     }
 
     #[test]
-    fn gpu_timestamp_ticks_convert_to_nanoseconds_using_disjoint_frequency() {
+    fn gpu_ticks_become_nanoseconds() {
         assert_eq!(
             super::gpu_timestamp_delta_to_ns(100, 200, 1_000_000_000),
             Some(100)
@@ -697,7 +697,7 @@ mod tests {
     }
 
     #[test]
-    fn gpu_timestamp_conversion_rejects_zero_frequency_and_regression() {
+    fn gpu_ticks_reject_invalid_values() {
         assert_eq!(super::gpu_timestamp_delta_to_ns(100, 200, 0), None);
         assert_eq!(
             super::gpu_timestamp_delta_to_ns(200, 100, 1_000_000_000),

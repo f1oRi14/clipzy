@@ -882,7 +882,7 @@ mod audio_mix_tests {
     }
 
     #[test]
-    fn thirty_seconds_of_short_source_chunks_are_batched_into_sixty_contiguous_blocks() {
+    fn thirty_seconds_of_sound_make_sixty_blocks() {
         let start = 10_000_000i64;
         let mut system_chunks = Vec::with_capacity(3_000);
         let mut microphone_chunks = Vec::with_capacity(3_000);

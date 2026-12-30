@@ -691,7 +691,7 @@ mod tests {
     }
 
     #[test]
-    fn trims_only_the_video_track_when_independent_audio_tracks_exist() {
+    fn only_the_video_track_is_trimmed() {
         let original = synthetic_moov_with_audio(1_847_324, 1_800_000);
         let trimmed = trim_moov(&original, 8_000_000, 300_000_000).unwrap();
         assert_eq!(trimmed.duration_ms, 29_988);

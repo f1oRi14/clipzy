@@ -413,7 +413,7 @@ mod tests {
     }
 
     #[test]
-    fn mono_48khz_pcm16_is_duplicated_to_stereo_and_timestamp_is_preserved() {
+    fn mono_becomes_stereo_and_keeps_its_time() {
         let input = format(16, 1, 48_000, PCM_FORMAT_TAG);
         let data = [0x00, 0x40, 0x00, 0xC0]; // +0.5, -0.5
         let decoded = decode_packet(&input, 2, &data, false).unwrap();

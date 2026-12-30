@@ -62,7 +62,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hotkey_message_queued_before_acceptance_cannot_skip_cooldown() {
+    fn an_old_hotkey_message_cannot_skip_the_cooldown() {
         let start = Instant::now();
         let mut cooldown = SaveCooldown::default();
         let accepted_at = start + Duration::from_millis(1_500);

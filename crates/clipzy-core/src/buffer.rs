@@ -727,7 +727,7 @@ mod tests {
     }
 
     #[test]
-    fn creates_unique_session_directories_when_buffers_start_concurrently() {
+    fn every_buffer_has_its_own_folder() {
         let workers: Vec<_> = (0..8)
             .map(|_| {
                 std::thread::spawn(|| {
@@ -893,7 +893,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_keeps_disk_payload_alive_after_ring_eviction_and_drop() {
+    fn a_snapshot_keeps_its_files() {
         let snapshot;
         let session_path;
         {
@@ -999,7 +999,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_range_selects_only_segments_after_previous_clip_boundary() {
+    fn snapshot_range_starts_after_the_last_clip() {
         let mut buffer = CircularBuffer::new(limits()).unwrap();
         for index in 0..6u64 {
             buffer
@@ -1075,7 +1075,7 @@ mod tests {
     }
 
     #[test]
-    fn clearing_ring_releases_live_segments_and_resets_timestamp_ordering() {
+    fn clearing_starts_a_new_timeline() {
         let mut buffer = CircularBuffer::new(limits()).unwrap();
         buffer
             .push_segment(0, 1_000, true, b"first".to_vec())

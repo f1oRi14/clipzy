@@ -665,7 +665,7 @@ mod tests {
     }
 
     #[test]
-    fn consecutive_clip_contains_only_footage_after_the_previous_clip() {
+    fn the_next_clip_starts_where_the_last_one_ended() {
         assert_eq!(
             requested_clip_range(36_000, 30_000, Some(30_000), 0),
             Some((30_000, 36_000))
@@ -673,7 +673,7 @@ mod tests {
     }
 
     #[test]
-    fn consecutive_clip_never_exceeds_the_configured_maximum_duration() {
+    fn the_next_clip_respects_the_chosen_duration() {
         assert_eq!(
             requested_clip_range(80_000, 30_000, Some(30_000), 43_000),
             Some((50_000, 80_000))

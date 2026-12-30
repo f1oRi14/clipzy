@@ -745,7 +745,7 @@ mod tests {
     }
 
     #[test]
-    fn source_reconnects_after_losing_its_device_and_keeps_earlier_audio() {
+    fn audio_continues_after_losing_the_device() {
         let buffer = Mutex::new(AudioBuffer::new(30_000, 64 * 1024 * 1024));
         let stop = AtomicBool::new(false);
         let mut attempts = 0;
