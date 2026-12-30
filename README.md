@@ -34,11 +34,11 @@ graphics. Intel has not been tried yet.
 1. Download the ZIP from [Releases](https://github.com/f1oRi14/clipzy/releases/latest), extract
    it and open `clipzy.exe`. Windows may warn that it does not know the program,
    because it is not signed.
-2. Wait for `SCREEN CAPTURE ACTIVE`.
+2. Wait for `RECORDING`.
 3. Press `F8` to save a clip. The key, the folder and everything else can be
    changed in the window.
 
-If a clip has no sound, look at the names next to `PC AUDIO` and `MICROPHONE`:
+If a clip has no sound, look at the names next to `AUDIO` and `MICROPHONE`:
 they are the devices that clipzy records. Click them to choose others. This
 happens when Windows uses one device by default and the game uses another.
 
@@ -54,13 +54,13 @@ install it: clipzy downloads it, closes and opens again. To know this, clipzy as
 GitHub for the latest version when it starts and every six hours. It sends nothing
 about you or your clips, and installs nothing until you click.
 
-If Windows 11 draws a yellow border around the screen, open the gear menu and
-choose `Remove capture border` or turn on `Fix yellow border`, whichever is there. The
+If Windows 11 draws a yellow border around the screen, open the menu in the
+top-right corner and choose `REMOVE CAPTURE BORDER` or turn on `FIX YELLOW BORDER`, whichever is there. The
 border is never part of the clips.
 
 ## Problems
 
-Open the gear menu and choose `Report a problem`. GitHub opens with your version of
+Open the menu in the top-right corner and choose `REPORT A PROBLEM`. GitHub opens with your version of
 clipzy and Windows, your graphics card and the last warnings already written; you tell
 what happened. Without a GitHub account, `COPY` lets you send it some other way.
 clipzy sends nothing by itself.

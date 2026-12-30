@@ -1,0 +1,407 @@
+// The look of clipzy, shared with moment.
+export global Theme {
+    // Not black: shadows have to be darker than what is behind them.
+    out property <color> back: #0e0e0f;
+    // Fields and tracks, sunk into the window.
+    out property <color> well: #09090a;
+    out property <color> panel: #161618;
+    out property <color> raised: #232326;
+    out property <color> raised-hover: #2f2f33;
+    out property <color> line: #3a3a3f;
+    out property <color> shadow: #000000a8;
+    out property <color> deep-shadow: #000000f0;
+    // Light from above, on the edge of what stands out.
+    out property <brush> edge: @linear-gradient(180deg, #ffffff24 0%, #ffffff08 100%);
+    out property <color> text: #ededed;
+    out property <color> soft: #a5a5aa;
+    out property <color> faint: #7c7c83;
+    out property <color> on-strong: #0c0c0d;
+    out property <color> good: #4ade80;
+    out property <color> bad: #e5706f;
+    out property <color> waiting: #d3ad72;
+}
+
+// 24 x 24 outlines.
+export global Icons {
+    out property <string> close: "M6 6l12 12M18 6L6 18";
+    out property <string> settings: "M4 7h9.5M18.5 7H20M4 17h1.5M10.5 17H20M16 4.5a2.5 2.5 0 1 0 0.01 0M8 14.5a2.5 2.5 0 1 0 0.01 0";
+    out property <string> download: "M12 4v11M7 10.5l5 5 5-5M5 19.5h14";
+    out property <string> folder: "M4 6.5h5.5l2 2.5H20v10H4z";
+    out property <string> down: "M6 9.5l6 6 6-6";
+}
+
+// The hint under the mouse. The window draws it above everything else.
+export global Tip {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+}
+
+// Goes inside a control and explains it when the mouse rests there.
+export component Hint inherits Rectangle {
+    in property <string> text;
+    in property <bool> hovering;
+    changed hovering => {
+        if (!root.hovering && Tip.text == root.text) { Tip.text = ""; }
+    }
+    Timer {
+        interval: 450ms;
+        running: root.hovering && Tip.text != root.text;
+        triggered => {
+            Tip.x = root.absolute-position.x + root.width / 2;
+            Tip.y = root.absolute-position.y;
+            Tip.text = root.text;
+        }
+    }
+}
+
+export component Icon inherits Rectangle {
+    in property <string> shape;
+    in property <color> tint: Theme.soft;
+    width: 20px;
+    height: 20px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.shape;
+        stroke: root.tint;
+        stroke-width: 1.6px;
+    }
+}
+
+// Slint draws some letters one pixel higher when a Text of its own size is also
+// told to center itself, so it is centered from outside, on whole pixels.
+export component Label inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.text;
+    in property <length> size: 12px;
+    in property <int> weight: 600;
+    in property <bool> centered: true;
+    min-width: 0px;
+    preferred-width: ceil(content.preferred-width / 1px) * 1px + 1px;
+    min-height: content.preferred-height;
+    preferred-height: content.preferred-height;
+    content := Text {
+        x: root.centered ? max(0px, round((root.width - self.width) / 2 / 1px) * 1px) : 0px;
+        y: round((root.height - self.height) / 2 / 1px) * 1px;
+        width: min(root.width, ceil(self.preferred-width / 1px) * 1px + 1px);
+        text: root.text;
+        color: root.tint;
+        font-size: root.size;
+        font-weight: root.weight;
+        letter-spacing: 0.3px;
+        overflow: elide;
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> shape;
+    in property <string> tip;
+    in property <color> tint: Theme.soft;
+    in property <color> tint-hover: Theme.text;
+    callback clicked();
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    background: touch.has-hover ? Theme.raised : transparent;
+    animate background { duration: 90ms; }
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        shape: root.shape;
+        tint: touch.has-hover ? root.tint-hover : root.tint;
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    Hint {
+        width: 100%;
+        height: 100%;
+        text: root.tip;
+        hovering: touch.has-hover && !touch.pressed;
+    }
+}
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <bool> strong: false;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 36px;
+    min-width: label.preferred-width + 34px;
+    border-radius: 10px;
+    background: root.strong ? (touch.has-hover ? #ffffff : Theme.text)
+        : (touch.has-hover && root.enabled ? Theme.raised-hover : Theme.raised);
+    animate background { duration: 90ms; }
+    border-width: 1px;
+    border-color: Theme.edge;
+    drop-shadow-blur: 10px;
+    drop-shadow-offset-y: 3px;
+    drop-shadow-color: Theme.shadow;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    label := Label {
+        width: 100%;
+        height: 100%;
+        text: root.text;
+        tint: root.strong ? Theme.on-strong : root.enabled ? Theme.text : Theme.faint;
+    }
+    touch := TouchArea { clicked => { if (root.enabled) { root.clicked(); } } }
+}
+
+// A few options, one of them chosen.
+export component Choice inherits Rectangle {
+    in property <[string]> options;
+    in property <int> chosen;
+    callback choose(string);
+    height: 36px;
+    border-radius: 10px;
+    background: Theme.well;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 3px;
+        for option[index] in root.options: Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 8px;
+            background: index == root.chosen ? Theme.text : touch.has-hover ? Theme.raised : transparent;
+            animate background { duration: 90ms; }
+            accessible-role: button;
+            accessible-label: option;
+            accessible-checked: index == root.chosen;
+            accessible-action-default => { root.choose(option); }
+            Label {
+                width: 100%;
+                height: 100%;
+                text: option;
+                tint: index == root.chosen ? Theme.on-strong : Theme.soft;
+            }
+            touch := TouchArea { clicked => { root.choose(option); } }
+        }
+    }
+}
+
+// `part` goes from 0 to 1. Whoever uses the slider keeps the value.
+export component Slider inherits Rectangle {
+    in property <float> part;
+    in property <string> tip;
+    callback move(float);
+    callback released();
+    height: 24px;
+    property <length> room: root.width - handle.width;
+
+    Rectangle {
+        y: 10px;
+        width: 100%;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.raised;
+        Rectangle {
+            x: 0px;
+            width: handle.width / 2 + root.room * root.part;
+            height: 100%;
+            border-radius: 2px;
+            background: Theme.text;
+        }
+    }
+    handle := Rectangle {
+        x: root.room * root.part;
+        y: 5px;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: touch.has-hover ? #ffffff : Theme.text;
+        drop-shadow-blur: 8px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: Theme.shadow;
+    }
+    touch := TouchArea {
+        // Where the handle was grabbed, from its middle. Without it, the value
+        // would jump when it is grabbed by one side.
+        property <length> grab;
+        function go() {
+            let middle = self.mouse-x - self.grab;
+            // Close to an end is the end, also when the hand stops early.
+            if (middle <= handle.width) {
+                root.move(0);
+            } else if (middle >= self.width - handle.width) {
+                root.move(1);
+            } else {
+                root.move((middle - handle.width / 2) / root.room);
+            }
+        }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                if (self.mouse-x >= handle.x && self.mouse-x <= handle.x + handle.width) {
+                    self.grab = self.mouse-x - handle.x - handle.width / 2;
+                } else {
+                    self.grab = 0px;
+                    self.go();
+                }
+            } else if (event.kind == PointerEventKind.cancel
+                || (event.kind == PointerEventKind.up && event.button == PointerEventButton.left)) {
+                root.released();
+            }
+        }
+        moved => { if (self.pressed) { self.go(); } }
+    }
+    if root.tip != "": Hint {
+        width: 100%;
+        height: 100%;
+        text: root.tip;
+        hovering: touch.has-hover && !touch.pressed;
+    }
+}
+
+export component MenuRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> has-switch: false;
+    in property <bool> checked;
+    callback clicked();
+    height: 36px;
+    border-radius: 9px;
+    background: touch.has-hover ? Theme.raised : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.clicked(); }
+    Label {
+        x: 12px;
+        width: parent.width - (root.has-switch ? 66px : 24px);
+        height: 100%;
+        text: root.text;
+        centered: false;
+    }
+    if root.has-switch: Rectangle {
+        x: parent.width - 46px;
+        width: 34px;
+        height: 18px;
+        border-radius: 9px;
+        background: root.checked ? Theme.text : Theme.line;
+        animate background { duration: 120ms; }
+        Rectangle {
+            x: root.checked ? 18px : 2px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            background: root.checked ? Theme.on-strong : Theme.soft;
+            animate x { duration: 120ms; easing: ease-out; }
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Panel inherits Rectangle {
+    border-radius: 14px;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.edge;
+    drop-shadow-blur: 48px;
+    drop-shadow-offset-y: 16px;
+    drop-shadow-color: Theme.deep-shadow;
+    // Clicks here do not reach what is behind.
+    TouchArea { }
+    @children
+}
+
+// The bar at the side of a text that does not fit.
+export component ScrollMark inherits Rectangle {
+    in property <Point> at;
+    in property <length> visible-height;
+    in property <length> total-height;
+    in property <length> scrolled;
+    x: root.at.x;
+    y: root.at.y - root.scrolled * root.visible-height / root.total-height;
+    width: 3px;
+    height: root.visible-height * root.visible-height / root.total-height;
+    border-radius: 1.5px;
+    background: Theme.line;
+}
+
+// Under the mouse the name shines, to show that it opens something. The light
+// starts where the mouse comes in, and goes back to where it leaves.
+export component Wordmark inherits Rectangle {
+    callback clicked();
+    width: ceil(name.preferred-width / 1px) * 1px;
+    height: ceil(name.preferred-height / 1px) * 1px;
+    accessible-role: button;
+    accessible-label: "clipzy.";
+    accessible-action-default => { root.clicked(); }
+
+    property <length> origin;
+    // It is not an `animate`, because those jump to the end in a Windows without
+    // animation effects, and without its way the light looks like a mistake.
+    property <float> spread: root.part * root.part * (3 - 2 * root.part);
+    property <float> part: !root.moving ? root.from
+        : clamp(root.from + root.direction * ((animation-tick() - root.started) / 900ms), 0, 1);
+    property <float> from: 0;
+    property <float> direction;
+    property <duration> started;
+    property <bool> moving: false;
+    changed part => {
+        if (root.part == (root.direction > 0 ? 1 : 0)) {
+            root.from = root.part;
+            root.moving = false;
+        }
+    }
+
+    // Slint only has shadows for rectangles, so the light is a picture of these
+    // letters, blurred.
+    glow := Rectangle {
+        x: (root.width - self.width) / 2;
+        y: -40px;
+        width: 420px;
+        height: 190px;
+        clip: true;
+        visible: root.spread > 0;
+        Image {
+            width: 100%;
+            height: 100%;
+            source: @image-url("../../../assets/clipzy-glow.png");
+            opacity: 0.65;
+        }
+        // The color of the window covers what the light has not reached yet.
+        Rectangle {
+            property <length> soft: 160px;
+            property <length> half: glow.width + self.soft;
+            property <length> reached: root.spread * self.half;
+            // Full light up to here from the middle, and none from there on.
+            property <float> near: max(0, (self.reached - self.soft) / self.half) / 2;
+            property <float> far: max(0.001, root.spread / 2);
+            property <float> a: 0.5 - self.far;
+            property <float> b: 0.5 - self.near;
+            property <float> c: 0.5 + self.near;
+            property <float> d: 0.5 + self.far;
+            property <color> lit: Theme.back.with-alpha(1 - min(1, self.reached / self.soft));
+            x: root.origin - glow.x - self.half;
+            width: 2 * self.half;
+            background: @linear-gradient(90deg, Theme.back 0%, Theme.back self.a, self.lit self.b,
+                self.lit self.c, Theme.back self.d, Theme.back 100%);
+        }
+    }
+    name := Text {
+        y: 0px;
+        text: "clipzy.";
+        color: #f7f7f7;
+        font-family: "Prompt";
+        font-size: 72px;
+        font-weight: 700;
+    }
+    // Only the letters, without the empty room above and below them.
+    touch := TouchArea {
+        y: 25px;
+        height: 70px;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        changed has-hover => {
+            // Halfway, the light would jump to the new place.
+            if (!root.moving) { root.origin = clamp(self.mouse-x, 0px, root.width); }
+            root.from = root.part;
+            root.started = animation-tick();
+            root.direction = self.has-hover ? 1 : -1;
+            root.moving = true;
+        }
+    }
+}

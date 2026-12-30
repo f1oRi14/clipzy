@@ -5,25 +5,26 @@ Es un solo programa: no hay que instalar nada.
 1. Extraé el ZIP en una carpeta donde vaya a quedar, por ejemplo C:\clipzy.
    Si tenías otra versión abierta, cerrala desde la bandeja, junto al reloj.
 2. Abrí clipzy.exe. Windows puede avisar que no lo conoce, porque no está firmado.
-3. Esperá a ver SCREEN CAPTURE ACTIVE.
+3. Esperá a ver RECORDING.
 4. Apretá F8, o la tecla que elijas, para guardar lo que acaba de pasar.
 
-Si un clip sale sin sonido o sin tu voz, mirá los nombres al lado de PC AUDIO y
+Si un clip sale sin sonido o sin tu voz, mirá los nombres al lado de AUDIO y
 MICROPHONE: son los dispositivos que se graban. Hacé clic ahí para elegir otros.
 No cambian solos, aunque conectes un joystick.
 
 Si la carpeta de clips no se puede usar, el clip va al escritorio.
 
 Si ves un borde amarillo, lo dibuja Windows y no sale en los clips. Abrí el
-engranaje. Si está "Remove capture border", elegila y activá los permisos de esa
-página. Si no, activá "Fix yellow border".
+menú de arriba a la derecha. Si está "REMOVE CAPTURE BORDER", elegila y activá los permisos de esa
+página. Si no, activá "FIX YELLOW BORDER".
 
 Cuando haya una versión nueva vas a ver una flecha verde arriba a la izquierda. Hacé
 clic ahí para actualizar; no hace falta bajar otro ZIP.
 
-Si algo anda mal, abrí el engranaje y elegí "Report a problem".
+Si algo anda mal, abrí el menú de arriba a la derecha y elegí
+"REPORT A PROBLEM".
 
-Para borrarlo, desactivá "Start with Windows", cerralo desde la bandeja y borrá la
+Para borrarlo, desactivá "START WITH WINDOWS", cerralo desde la bandeja y borrá la
 carpeta. Tus clips quedan donde estaban.
 
 Es gratis y de código abierto (licencia MIT, en LICENSE.txt).
@@ -31,9 +32,9 @@ Es gratis y de código abierto (licencia MIT, en LICENSE.txt).
 
 IN ENGLISH
 
-Extract the ZIP, open clipzy.exe and wait for SCREEN CAPTURE ACTIVE. Press F8 to
-save what just happened. Click the names next to PC AUDIO and MICROPHONE to choose
-the devices that are recorded. The gear menu can hide the yellow border that Windows
+Extract the ZIP, open clipzy.exe and wait for RECORDING. Press F8 to
+save what just happened. Click the names next to AUDIO and MICROPHONE to choose
+the devices that are recorded. The menu can hide the yellow border that Windows
 draws. A green arrow in the top-left corner means that there is a new version: click
-it to update. If something goes wrong, choose "Report a problem" in the gear menu.
+it to update. If something goes wrong, choose "REPORT A PROBLEM" in the menu.
 Free and open source (MIT, see LICENSE.txt).

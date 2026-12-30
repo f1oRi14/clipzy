@@ -1,0 +1,233 @@
+import { AboutSlint } from "std-widgets.slint";
+import { Button, Label, Panel, ScrollMark, Theme } from "parts.slint";
+
+component Card inherits Rectangle {
+    // Children measure with these: for them, `parent` is the whole window.
+    in property <length> card-width: 360px;
+    in property <length> card-height;
+    callback close();
+    background: #000000b0;
+    TouchArea { clicked => { root.close(); } }
+    Panel {
+        x: round((root.width - self.width) / 2 / 1px) * 1px;
+        y: round((root.height - self.height) / 2 / 1px) * 1px;
+        width: root.card-width;
+        height: root.card-height;
+        @children
+    }
+}
+
+component Title inherits Text {
+    y: 20px;
+    width: 100%;
+    horizontal-alignment: center;
+    color: Theme.text;
+    font-family: "Prompt";
+    font-size: 24px;
+    font-weight: 700;
+}
+
+component Note inherits Text {
+    horizontal-alignment: center;
+    color: Theme.soft;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.2px;
+    wrap: word-wrap;
+}
+
+// It stays open while the new version downloads.
+export component UpdateCard inherits Card {
+    in property <string> version;
+    in property <string> current;
+    in property <string> news;
+    in property <int> progress;
+    in property <bool> failed;
+    callback install();
+    callback open-page();
+    // Five lines at most; longer news scroll.
+    property <length> news-height: root.news == "" ? 0px : min(text.preferred-height, 80px);
+    card-height: 198px + (root.news-height > 0px ? root.news-height + 14px : 0px);
+
+    Title { text: "clipzy. " + root.version; }
+    Label {
+        y: 58px;
+        width: 100%;
+        height: 16px;
+        text: "YOU HAVE " + root.current;
+        tint: Theme.faint;
+        size: 11px;
+    }
+    list := Flickable {
+        x: 24px;
+        y: 90px;
+        width: root.card-width - 48px;
+        height: root.news-height;
+        content-height: text.preferred-height;
+        text := Text {
+            width: parent.width;
+            text: root.news;
+            color: Theme.text;
+            font-size: 13px;
+            font-weight: 500;
+            letter-spacing: 0.2px;
+            wrap: word-wrap;
+        }
+    }
+    if text.preferred-height > root.news-height: ScrollMark {
+        at: { x: root.card-width - 13px, y: list.y };
+        visible-height: root.news-height;
+        total-height: text.preferred-height;
+        scrolled: list.content-y;
+    }
+    Note {
+        x: 24px;
+        y: root.card-height - 108px;
+        width: root.card-width - 48px;
+        text: root.failed ? "The update could not be installed. You can download it from the page instead."
+            : "clipzy will restart. Save your replay first.";
+        color: root.failed ? Theme.bad : Theme.soft;
+    }
+    if root.progress < 0: HorizontalLayout {
+        x: 20px;
+        y: root.card-height - 56px;
+        width: root.card-width - 40px;
+        height: 36px;
+        spacing: 10px;
+        Button { width: 155px; text: "LATER"; clicked => { root.close(); } }
+        Button {
+            width: 155px;
+            text: root.failed ? "OPEN PAGE" : "UPDATE";
+            strong: true;
+            clicked => {
+                if (root.failed) { root.open-page(); } else { root.install(); }
+            }
+        }
+    }
+    if root.progress >= 0: Rectangle {
+        x: 20px;
+        y: root.card-height - 56px;
+        width: root.card-width - 40px;
+        height: 36px;
+        Label {
+            y: 0px;
+            width: 100%;
+            height: 16px;
+            text: root.progress < 100 ? "DOWNLOADING " + root.progress + "%" : "OPENING THE NEW VERSION";
+        }
+        Rectangle {
+            y: 26px;
+            height: 6px;
+            border-radius: 3px;
+            background: Theme.raised;
+            Rectangle {
+                x: 0px;
+                width: parent.width * root.progress / 100;
+                border-radius: 3px;
+                background: Theme.text;
+            }
+        }
+    }
+}
+
+export component ReportCard inherits Card {
+    in property <string> report;
+    callback open-page();
+    property <bool> copied: false;
+    card-width: 400px;
+    card-height: 404px;
+
+    Title { text: "Report a problem"; }
+    Note {
+        x: 24px;
+        y: 60px;
+        width: root.card-width - 48px;
+        text: "GitHub opens with these details. You only tell what happened. Everyone can read it, so your name and folders are not included.";
+    }
+    Rectangle {
+        x: 20px;
+        y: 122px;
+        width: root.card-width - 40px;
+        height: root.card-height - 192px;
+        border-radius: 10px;
+        background: Theme.well;
+        view := Flickable {
+            x: 12px;
+            y: 10px;
+            width: parent.width - 28px;
+            height: parent.height - 20px;
+            content-height: text.preferred-height;
+            text := TextInput {
+                width: parent.width;
+                text: root.report;
+                color: Theme.text;
+                selection-background-color: Theme.faint;
+                selection-foreground-color: #ffffff;
+                font-size: 12px;
+                font-weight: 500;
+                letter-spacing: 0.2px;
+                read-only: true;
+                single-line: false;
+                wrap: word-wrap;
+            }
+        }
+        if text.preferred-height > view.height: ScrollMark {
+            at: { x: parent.width - 8px, y: view.y };
+            visible-height: view.height;
+            total-height: text.preferred-height;
+            scrolled: view.content-y;
+        }
+    }
+    HorizontalLayout {
+        x: 20px;
+        y: root.card-height - 56px;
+        width: root.card-width - 40px;
+        height: 36px;
+        spacing: 10px;
+        Button {
+            width: 175px;
+            text: root.copied ? "COPIED" : "COPY";
+            clicked => {
+                text.select-all();
+                text.copy();
+                text.clear-selection();
+                root.copied = true;
+            }
+        }
+        Button { width: 175px; text: "OPEN GITHUB"; strong: true; clicked => { root.open-page(); } }
+    }
+}
+
+export component AboutCard inherits Card {
+    in property <string> version;
+    in property <string> creator;
+    card-width: 300px;
+    card-height: 372px;
+    VerticalLayout {
+        padding: 22px;
+        spacing: 6px;
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                width: 64px;
+                height: 64px;
+                source: @image-url("../../../assets/clipzy-icon.png");
+            }
+        }
+        Text {
+            horizontal-alignment: center;
+            text: "clipzy.";
+            color: Theme.text;
+            font-family: "Prompt";
+            font-size: 24px;
+            font-weight: 700;
+        }
+        Label { text: root.version + "  ·  " + root.creator.to-uppercase(); tint: Theme.soft; }
+        Rectangle { height: 10px; }
+        // Required by the Slint royalty-free license. Keep it visible.
+        AboutSlint { height: 110px; }
+        Rectangle { height: 10px; }
+        Button { text: "CLOSE"; clicked => { root.close(); } }
+    }
+}

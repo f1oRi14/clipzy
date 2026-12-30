@@ -25,7 +25,7 @@ encoded again, so it takes a moment and does not lose quality.
 | `replay_save.rs`, `clip_folder.rs`, `remux.rs`, `mp4_edit_list.rs` | From the hotkey to the file |
 | `updates.rs`, `http.rs` | Looking for a new version and installing it |
 | `report.rs` | The report of a problem, taken from the log |
-| `ui/app.slint` | The window |
+| `ui/` | The window: its parts, its cards and `app.slint`, which joins them |
 | `crates/clipzy-core` | Settings and buffers, without Windows |
 | `vendor/windows-capture` | Modified copy; see its `CLIPZY_PATCHES.md` |
 
@@ -34,7 +34,7 @@ encoded again, so it takes a moment and does not lose quality.
 - **Capture.** Windows 11 uses Windows Graphics Capture. Windows 10 cannot hide the
   border that it draws, so there clipzy uses Desktop Duplication, with two devices
   that share a texture. Merging them stalls capture when the graphics card is busy.
-  `Fix yellow border` uses it on Windows 11 too: some versions draw the border again
+  `FIX YELLOW BORDER` uses it on Windows 11 too: some versions draw the border again
   when a game fills the screen, although they allowed clipzy to hide it.
 - **Encoder.** The first choice reads surfaces directly from the graphics card. If
   it fails, clipzy sends images through system memory, and last it uses the software

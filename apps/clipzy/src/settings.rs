@@ -1,7 +1,7 @@
 //! Connects the controls of the window to the configuration.
 //!
 //! Controls edit a draft. It reaches the running program and `settings.json`
-//! only through APPLY SETTINGS, except the switches of the gear menu, which apply
+//! only through APPLY SETTINGS, except the switches of the menu, which apply
 //! at once, and the first audio devices, which are kept as they are.
 
 use std::{

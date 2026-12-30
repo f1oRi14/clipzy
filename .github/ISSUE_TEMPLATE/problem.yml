@@ -15,7 +15,7 @@ body:
     attributes:
       label: Details
       description: >-
-        In clipzy, open the gear menu and choose "Report a problem" to fill this in. If
+        In clipzy, open the menu and choose "REPORT A PROBLEM" to fill this in. If
         clipzy does not open, write your version of Windows and your graphics card.
     validations:
       required: true

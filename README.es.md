@@ -34,11 +34,11 @@ Con Intel todavía no se probó.
 1. Bajá el ZIP desde [Releases](https://github.com/f1oRi14/clipzy/releases/latest), extraelo y
    abrí `clipzy.exe`. Windows puede avisar que no conoce el programa, porque no está
    firmado.
-2. Esperá a ver `SCREEN CAPTURE ACTIVE`.
+2. Esperá a ver `RECORDING`.
 3. Apretá `F8` para guardar un clip. La tecla, la carpeta y lo demás se cambian
    en la ventana.
 
-Si un clip sale sin sonido, mirá los nombres al lado de `PC AUDIO` y `MICROPHONE`:
+Si un clip sale sin sonido, mirá los nombres al lado de `AUDIO` y `MICROPHONE`:
 son los dispositivos que graba clipzy. Hacé clic ahí para elegir otros. Pasa cuando
 Windows usa un dispositivo predeterminado y el juego usa otro.
 
@@ -54,13 +54,13 @@ se instala: clipzy la baja, se cierra y se vuelve a abrir. Para saberlo, le preg
 GitHub cuál es la última versión al abrirse y cada seis horas. No envía nada sobre vos
 ni tus clips, y no instala nada hasta que hagas clic.
 
-Si Windows 11 dibuja un borde amarillo en la pantalla, abrí el engranaje y elegí
-`Remove capture border` o activá `Fix yellow border`, la que aparezca. El borde nunca
+Si Windows 11 dibuja un borde amarillo en la pantalla, abrí el menú de arriba a la
+derecha y elegí `REMOVE CAPTURE BORDER` o activá `FIX YELLOW BORDER`, la que aparezca. El borde nunca
 sale en los clips.
 
 ## Problemas
 
-Abrí el engranaje y elegí `Report a problem`. Se abre GitHub con tu versión de clipzy y
+Abrí el menú de arriba a la derecha y elegí `REPORT A PROBLEM`. Se abre GitHub con tu versión de clipzy y
 de Windows, tu placa de video y los últimos avisos ya escritos; vos contás qué pasó.
 Sin cuenta de GitHub, con `COPY` lo podés mandar de otra forma. clipzy no envía nada
 por su cuenta.
