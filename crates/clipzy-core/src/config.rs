@@ -11,15 +11,6 @@ use thiserror::Error;
 const MIN_CLIP_SECONDS: u16 = 5;
 const MAX_CLIP_SECONDS: u16 = 600;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[derive(Default)]
-pub enum CaptureMode {
-    #[default]
-    Monitor,
-    Window,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[derive(Default)]
@@ -120,17 +111,10 @@ impl<'de> Deserialize<'de> for FrameRate {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
-    pub capture_mode: CaptureMode,
-    /// Display identifier is populated by the Windows capture adapter.
-    pub monitor_id: Option<String>,
-    /// Window identity is stored as a stable process/window descriptor, not a raw HWND.
-    pub window_id: Option<String>,
     /// Requested replay duration in seconds. Custom values are allowed from 5 to 600.
     pub clip_seconds: u16,
     pub resolution: Resolution,
     pub frame_rate: FrameRate,
-    pub system_audio_enabled: bool,
-    pub microphone_enabled: bool,
     /// System output volume applied to saved replays (0-100 percent).
     pub system_audio_volume_percent: u8,
     /// Microphone volume applied to saved replays (0-100 percent).
@@ -157,15 +141,9 @@ impl Default for AppConfig {
             .unwrap_or_else(|| PathBuf::from("."));
 
         Self {
-            capture_mode: CaptureMode::Monitor,
-            monitor_id: None,
-            window_id: None,
             clip_seconds: 60,
             resolution: Resolution::P1080,
             frame_rate: FrameRate::Fps60,
-            system_audio_enabled: true,
-            // Both audio sources are always included; levels are independently adjustable.
-            microphone_enabled: true,
             system_audio_volume_percent: 100,
             microphone_volume_percent: 100,
             system_audio_device_id: None,
@@ -357,19 +335,12 @@ impl ConfigStore {
             source,
         })?;
 
-        let mut config: AppConfig = match serde_json::from_str(&contents) {
+        let config: AppConfig = match serde_json::from_str(&contents) {
             Ok(config) => config,
             Err(error) => {
                 return self.recover_from_unusable_file(format!("invalid JSON: {error}"));
             }
         };
-
-        // Current product behavior is fixed to full-monitor capture and always-on audio.
-        // This also migrates older local settings that stored a window source or disabled mic.
-        config.capture_mode = CaptureMode::Monitor;
-        config.window_id = None;
-        config.system_audio_enabled = true;
-        config.microphone_enabled = true;
 
         if let Err(error) = config.validate() {
             return self.recover_from_unusable_file(format!("settings validation failed: {error}"));
@@ -478,15 +449,13 @@ mod tests {
         let config = AppConfig::default();
         assert_eq!(config.clip_seconds, 60);
         assert_eq!(config.hotkey, "F8");
-        assert!(config.system_audio_enabled);
-        assert!(config.microphone_enabled);
         assert_eq!(config.system_audio_volume_percent, 100);
         assert_eq!(config.microphone_volume_percent, 100);
         assert!(config.save_directory.ends_with("clipzy"));
     }
 
     #[test]
-    fn legacy_settings_are_migrated_to_full_monitor_and_both_audio_sources() {
+    fn settings_that_no_longer_exist_are_ignored() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("settings.json");
         fs::write(
@@ -495,13 +464,10 @@ mod tests {
         )
         .unwrap();
         let config = ConfigStore::at(path).load().unwrap();
-        assert_eq!(config.capture_mode, CaptureMode::Monitor);
-        assert_eq!(config.window_id, None);
-        // The retired quality key is ignored when loading older settings files.
         let serialized = serde_json::to_value(&config).unwrap();
-        assert!(serialized.get("quality").is_none());
-        assert!(config.system_audio_enabled);
-        assert!(config.microphone_enabled);
+        for retired in ["capture_mode", "window_id", "quality", "microphone_enabled"] {
+            assert!(serialized.get(retired).is_none());
+        }
         assert_eq!(config.system_audio_volume_percent, 100);
         assert_eq!(config.microphone_volume_percent, 100);
     }
@@ -689,7 +655,6 @@ mod tests {
         let store = ConfigStore::at(temp.path().join("settings.json"));
         let mut config = AppConfig::default();
         config.clip_seconds = 45;
-        config.microphone_enabled = true;
         config.system_audio_device_id = Some("speakers".to_owned());
         config.microphone_device_id = Some("device-id".to_owned());
 

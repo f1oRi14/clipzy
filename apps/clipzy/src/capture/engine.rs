@@ -27,9 +27,10 @@ use windows_capture::{
 };
 
 use super::{
-    CaptureFlags, CaptureOptions, CaptureStats, DuplicatedFrame, RollingBufferCapture,
+    CaptureFlags, CaptureOptions, CaptureStats, RollingBufferCapture,
     border::{capture_border_can_be_hidden, yellow_border_fix},
     gpu_surface_capture_preferred, panic_payload_message,
+    source::DuplicatedFrame,
 };
 use crate::{
     audio_capture::AudioRuntime,

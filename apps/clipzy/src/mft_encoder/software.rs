@@ -14,15 +14,15 @@ use windows::Win32::Media::MediaFoundation::{
 };
 use windows::Win32::System::Com::CoTaskMemFree;
 
+use super::HNS_PER_SECOND;
 use super::media_types::{
     commit_h264_output_type, create_h264_output_type, create_nv12_input_type,
 };
 use super::samples::{
     MFT_OUTPUT_STREAM_PROVIDES_SAMPLES_FLAG, create_output_sample, read_output_sample,
 };
-use super::{EncodedPacket, HNS_PER_SECOND};
 
-use crate::encoded_segment::H264Format;
+use crate::encoded_segment::{H264Format, H264Sample};
 
 pub(super) struct MftH264Encoder {
     pub(super) transform: IMFTransform,
@@ -134,8 +134,8 @@ impl MftH264Encoder {
         })
     }
 
-    pub(super) fn drain_output(&self) -> Result<Vec<EncodedPacket>, String> {
-        let mut packets = Vec::new();
+    pub(super) fn drain_output(&self) -> Result<Vec<H264Sample>, String> {
+        let mut samples = Vec::new();
         loop {
             let sample_to_provide =
                 if self.output_info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES_FLAG != 0 {
@@ -164,7 +164,7 @@ impl MftH264Encoder {
                         let frame_duration =
                             HNS_PER_SECOND / i64::from(self.format.frame_rate.max(1));
                         if let Some(packet) = read_output_sample(&sample, frame_duration)? {
-                            packets.push(EncodedPacket { sample: packet });
+                            samples.push(packet);
                         }
                     }
                 }
@@ -172,7 +172,7 @@ impl MftH264Encoder {
                 Err(error) => return Err(format!("H.264 MFT ProcessOutput failed: {error}")),
             }
         }
-        Ok(packets)
+        Ok(samples)
     }
 }
 

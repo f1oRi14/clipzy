@@ -139,15 +139,9 @@ impl SegmentRef {
         }
     }
 
-    pub fn is_disk_backed(&self) -> bool {
+    #[cfg(test)]
+    fn is_disk_backed(&self) -> bool {
         matches!(&self.storage, SegmentStorage::Disk(_))
-    }
-
-    pub fn disk_path(&self) -> Option<&Path> {
-        match &self.storage {
-            SegmentStorage::Disk(payload) => Some(&payload.path),
-            SegmentStorage::Memory(_) => None,
-        }
     }
 
     /// Convenience for tests/small segments. The muxer should stream
@@ -169,8 +163,6 @@ impl SegmentRef {
 pub struct BufferSnapshot {
     pub requested_start_ms: u64,
     pub requested_end_ms: u64,
-    pub actual_start_ms: u64,
-    pub actual_end_ms: u64,
     pub segments: Vec<SegmentRef>,
 }
 
@@ -207,8 +199,6 @@ impl BufferSnapshot {
         Self {
             requested_start_ms: start_ms,
             requested_end_ms: end_ms,
-            actual_start_ms: segments.first().map_or(start_ms, |first| first.start_ms),
-            actual_end_ms: segments.last().map_or(end_ms, SegmentRef::end_ms),
             segments,
         }
     }
@@ -509,15 +499,13 @@ impl CircularBuffer {
                 storage: segment.storage.clone(),
             })
             .collect();
-
-        let first = selected.first().ok_or(BufferError::NoBufferedData)?;
-        let last = selected.last().expect("selected is non-empty");
+        if selected.is_empty() {
+            return Err(BufferError::NoBufferedData);
+        }
 
         Ok(BufferSnapshot {
             requested_start_ms,
             requested_end_ms,
-            actual_start_ms: first.start_ms,
-            actual_end_ms: last.end_ms(),
             segments: selected,
         })
     }
@@ -1003,8 +991,6 @@ mod tests {
         let snapshot = BufferSnapshot {
             requested_start_ms: 0,
             requested_end_ms: 2_000,
-            actual_start_ms: 0,
-            actual_end_ms: 2_000,
             segments: vec![
                 SegmentRef {
                     sequence: 0,
@@ -1056,7 +1042,10 @@ mod tests {
 
         assert!(first.is_complete());
         assert!(second.is_complete());
-        assert_eq!(first.actual_end_ms, second.requested_start_ms);
+        assert_eq!(
+            first.segments.last().unwrap().end_ms(),
+            second.requested_start_ms
+        );
         assert_eq!(first.segments.last().unwrap().end_ms(), 3_000);
         assert_eq!(second.segments.first().unwrap().start_ms, 3_000);
         assert_eq!(

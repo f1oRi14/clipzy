@@ -3,25 +3,25 @@
 mod border;
 mod cadence;
 mod engine;
+mod idle;
+mod options;
 mod readback;
+mod source;
+mod stats;
 
 use std::{
     any::Any,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
 };
 
-use clipzy_core::{AppConfig, CircularBuffer};
+use clipzy_core::CircularBuffer;
 use parking_lot::Mutex;
 use windows::{
     Win32::Graphics::{
         Direct3D11::{
             D3D11_BIND_VIDEO_ENCODER, D3D11_CREATE_DEVICE_SINGLETHREADED,
-            D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_TEXTURE2D_DESC, ID3D11Device,
-            ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
+            D3D11_CREATE_DEVICE_VIDEO_SUPPORT, ID3D11Multithread, ID3D11Texture2D,
         },
         Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
     },
@@ -40,32 +40,30 @@ pub use border::{
 };
 use cadence::{
     CaptureFramePacer, IDLE_REPEAT_SAFETY_LAG_100NS, SourceCadenceStats, SourceTimestampSmoother,
-    idle_repeat_submission_count, idle_repeat_target_timestamp_100ns, is_same_image,
-    newly_deferred_repeat_count, repeat_schedule,
+    idle_repeat_submission_count, idle_repeat_target_timestamp_100ns, newly_deferred_repeat_count,
+    repeat_schedule,
 };
 pub use engine::{CaptureEngineEvent, CapturePowerEvent, WindowsCaptureEngine};
+use idle::{IdleRepeat, RepeatableFrame};
+use options::automatic_bitrate;
+pub use options::{CaptureOptions, capture_options_changed};
 use readback::{
     READBACK_RING_CAPACITY_HIGH_RES, ReadbackFrame, ReadbackPoll, ReusableStagingReadback,
     resize_bgra_bilinear,
 };
+use source::ScreenFrame;
+use stats::CaptureStats;
 
 use crate::{
     gpu_scaler::{
         GpuNv12Converter, GpuNv12PoolLedger, GpuNv12Surface, GpuScaler, scaled_output_dimensions,
     },
-    gpu_timing::GpuStepTime,
     mft_encoder::{EncoderEvent, EncoderSelection, GpuEncoderSurfaceFrame, RawFrame, VideoEncoder},
-    nv12_buffer::PooledNv12Buffer,
-    screen_duplication::{ScreenDuplication, ScreenWaits},
 };
-const SEGMENT_DURATION_MS: u64 = 2_000;
-// Extra video kept beyond the clip length. Saving waits for the encoder, and
-// meanwhile the start of a full-length clip must not be dropped.
-const REPLAY_FINALIZATION_HEADROOM_MS: u64 = 7_000;
-/// Encoded video kept in RAM; older video goes to disk. A 30-second replay at
-/// 1080p60 needs about 180 MiB, so it never touches the disk.
-const NORMAL_MEMORY_BUDGET: u64 = 256 * 1024 * 1024;
-const NORMAL_DISK_BUDGET: u64 = 2 * 1024 * 1024 * 1024;
+
+/// Set to 0 to send frames to the encoder through system memory.
+const GPU_SURFACE_ROUTE_OVERRIDE_ENV: &str = "CLIPZY_GPU_SURFACE";
+
 fn gpu_surface_env_value_enabled(value: &str) -> bool {
     matches!(
         value.trim().to_ascii_lowercase().as_str(),
@@ -87,6 +85,7 @@ fn gpu_surface_capture_preferred() -> bool {
 /// silence the last frame is repeated at the configured frame rate so the
 /// encoder timeline keeps moving and GOPs (which close by frame count) finish.
 const IDLE_REPEAT_START_AFTER: Duration = Duration::from_millis(250);
+
 /// Bounded number of NV12 surfaces between WGC and the encoder. A demanding game
 /// can hold the encoder back for a few hundred milliseconds. Real sessions with
 /// six surfaces still lost up to 11 frames per stall, nearly always 6 or fewer.
@@ -100,8 +99,7 @@ fn gpu_surface_pool_capacity(width: u32, height: u32) -> usize {
         _ => 4,
     }
 }
-/// Set to 0 to send frames to the encoder through system memory.
-const GPU_SURFACE_ROUTE_OVERRIDE_ENV: &str = "CLIPZY_GPU_SURFACE";
+
 fn panic_payload_message(payload: &(dyn Any + Send)) -> String {
     if let Some(message) = payload.downcast_ref::<String>() {
         message.clone()
@@ -109,316 +107,6 @@ fn panic_payload_message(payload: &(dyn Any + Send)) -> String {
         (*message).to_owned()
     } else {
         "non-string panic payload".to_owned()
-    }
-}
-
-struct CaptureStats {
-    frames_received: AtomicU64,
-    readback_callback_ns_total: AtomicU64,
-    readback_callback_ns_max: AtomicU64,
-    readback_ready_age_ns_total: AtomicU64,
-    readback_ready_age_ns_max: AtomicU64,
-    gpu_copy_duration_ns_total: AtomicU64,
-    gpu_copy_duration_ns_max: AtomicU64,
-    gpu_copy_timing_samples: AtomicU64,
-    gpu_copy_timing_invalid_samples: AtomicU64,
-    readback_map_ns_total: AtomicU64,
-    readback_map_ns_max: AtomicU64,
-    readback_cpu_copy_ns_total: AtomicU64,
-    readback_cpu_copy_ns_max: AtomicU64,
-    readback_completed_frames: AtomicU64,
-    readback_submitted_frames: AtomicU64,
-    readback_ring_full_drops: AtomicU64,
-    warp_cpu_map_copy_frames: AtomicU64,
-    warp_cpu_map_copy_ns_total: AtomicU64,
-    warp_cpu_map_copy_ns_max: AtomicU64,
-    encoder_handoff_time_ns_total: AtomicU64,
-    encoder_handoff_time_ns_max: AtomicU64,
-    encoder_handoff_frames: AtomicU64,
-    on_first_frame: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-}
-
-impl CaptureStats {
-    fn record_duration(total: &AtomicU64, maximum: &AtomicU64, started: Instant) {
-        let elapsed_ns = started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
-        total.fetch_add(elapsed_ns, Ordering::Relaxed);
-        maximum.fetch_max(elapsed_ns, Ordering::Relaxed);
-    }
-
-    fn average_ms(total: &AtomicU64, frames: u64) -> f64 {
-        total.load(Ordering::Relaxed) as f64 / frames.max(1) as f64 / 1_000_000.0
-    }
-
-    fn maximum_ms(maximum: &AtomicU64) -> f64 {
-        maximum.load(Ordering::Relaxed) as f64 / 1_000_000.0
-    }
-}
-
-/// Last frame handed to the encoder, kept (shared, not copied) so it can be
-/// repeated while the screen is static.
-struct RepeatableFrame {
-    bgra: Option<Arc<Vec<u8>>>,
-    nv12: Option<Arc<PooledNv12Buffer>>,
-    /// With the GPU-surface encoder, pool slot of that frame. Its picture stays
-    /// there until a newer frame takes the slot and becomes the last one.
-    gpu_slot: Option<usize>,
-    width: u32,
-    height: u32,
-    row_pitch: u32,
-}
-
-#[derive(Default)]
-struct IdleRepeat {
-    /// Last time WGC called back, accepted by the pacer or not.
-    last_callback_at: Option<Instant>,
-    /// Maps wall-clock time to the WGC source clock: the callback instant and
-    /// the source timestamp of the frame delivered at it.
-    anchor_instant: Option<Instant>,
-    anchor_source_timestamp_100ns: i64,
-    last_frame: Option<RepeatableFrame>,
-    /// Source-clock timestamp of the last frame handed to the encoder (real or
-    /// repeated). The encoder requires strictly increasing timestamps.
-    last_submitted_source_timestamp_100ns: Option<i64>,
-    /// Newest repeated image that the busy encoder made clipzy skip, so that it is
-    /// counted once.
-    last_backpressure_deferred_timestamp_100ns: Option<i64>,
-    repeating: bool,
-    repeated_in_streak: u64,
-    late_frames_dropped: u64,
-    disabled: bool,
-}
-
-impl IdleRepeat {
-    fn note_callback(&mut self, at: Instant, source_timestamp_100ns: i64) {
-        if self.repeating {
-            tracing::info!(
-                repeated_frames = self.repeated_in_streak,
-                "The screen is moving again"
-            );
-            self.repeating = false;
-            self.repeated_in_streak = 0;
-        }
-        self.last_callback_at = Some(at);
-        self.anchor_instant = Some(at);
-        self.anchor_source_timestamp_100ns = source_timestamp_100ns;
-    }
-}
-
-impl CaptureStats {
-    fn new(on_first_frame: impl FnOnce() + Send + 'static) -> Self {
-        Self {
-            frames_received: AtomicU64::new(0),
-            readback_callback_ns_total: AtomicU64::new(0),
-            readback_callback_ns_max: AtomicU64::new(0),
-            readback_ready_age_ns_total: AtomicU64::new(0),
-            readback_ready_age_ns_max: AtomicU64::new(0),
-            gpu_copy_duration_ns_total: AtomicU64::new(0),
-            gpu_copy_duration_ns_max: AtomicU64::new(0),
-            gpu_copy_timing_samples: AtomicU64::new(0),
-            gpu_copy_timing_invalid_samples: AtomicU64::new(0),
-            readback_map_ns_total: AtomicU64::new(0),
-            readback_map_ns_max: AtomicU64::new(0),
-            readback_cpu_copy_ns_total: AtomicU64::new(0),
-            readback_cpu_copy_ns_max: AtomicU64::new(0),
-            readback_completed_frames: AtomicU64::new(0),
-            readback_submitted_frames: AtomicU64::new(0),
-            readback_ring_full_drops: AtomicU64::new(0),
-            warp_cpu_map_copy_frames: AtomicU64::new(0),
-            warp_cpu_map_copy_ns_total: AtomicU64::new(0),
-            warp_cpu_map_copy_ns_max: AtomicU64::new(0),
-            encoder_handoff_time_ns_total: AtomicU64::new(0),
-            encoder_handoff_time_ns_max: AtomicU64::new(0),
-            encoder_handoff_frames: AtomicU64::new(0),
-            on_first_frame: Mutex::new(Some(Box::new(on_first_frame))),
-        }
-    }
-
-    fn notify_first_frame(&self) {
-        let callback = self.on_first_frame.lock().take();
-        if let Some(callback) = callback {
-            callback();
-        }
-    }
-}
-
-/// Runtime values taken from saved clipzy preferences.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CaptureOptions {
-    pub retention_ms: u64,
-    pub frame_rate: u32,
-    /// Height of the encoded frame chosen by the user (480/720/1080). Monitors
-    /// that are not taller than this are captured at their native size.
-    pub target_height: u32,
-    pub bitrate: u32,
-    pub segment_duration_ms: u64,
-    memory_budget_bytes: u64,
-    disk_budget_bytes: u64,
-}
-
-/// Whether capture must restart to use `next`. Keep it in step with what
-/// `CaptureOptions::from_config` reads: a restart loses the recorded replay.
-pub fn capture_options_changed(previous: &AppConfig, next: &AppConfig) -> bool {
-    CaptureOptions::from_config(previous) != CaptureOptions::from_config(next)
-}
-
-/// 40 Mbps at 1080p60, scaled by size and frame rate. The limits keep 480p sharp
-/// and very wide screens reasonable.
-fn automatic_bitrate(width: u32, height: u32, frame_rate: u32) -> u32 {
-    const REFERENCE_WIDTH: u64 = 1_920;
-    const REFERENCE_HEIGHT: u64 = 1_080;
-    const REFERENCE_FPS: u64 = 60;
-    const REFERENCE_BITRATE: u64 = 40_000_000;
-    const MINIMUM_BITRATE: u64 = 2_500_000;
-    const MAXIMUM_BITRATE: u64 = 50_000_000;
-
-    let pixels = u64::from(width) * u64::from(height);
-    let fps = u64::from(frame_rate.clamp(30, 60));
-    let scaled =
-        REFERENCE_BITRATE * pixels * fps / (REFERENCE_WIDTH * REFERENCE_HEIGHT * REFERENCE_FPS);
-
-    scaled.clamp(MINIMUM_BITRATE, MAXIMUM_BITRATE) as u32
-}
-
-fn automatic_bitrate_for_height(target_height: u32, frame_rate: u32) -> u32 {
-    // Config comparison has no monitor dimensions yet, so estimate 16:9.
-    let target_width = (u64::from(target_height) * 16).div_ceil(9);
-    automatic_bitrate(target_width as u32, target_height, frame_rate)
-}
-
-impl CaptureOptions {
-    pub fn from_config(config: &AppConfig) -> Self {
-        let frame_rate = u32::from(config.frame_rate.value());
-        let target_height = config.resolution.height();
-        let bitrate = automatic_bitrate_for_height(target_height, frame_rate);
-        Self {
-            retention_ms: u64::from(config.clip_seconds.clamp(5, 600)) * 1_000
-                + REPLAY_FINALIZATION_HEADROOM_MS,
-            frame_rate,
-            target_height,
-            bitrate,
-            segment_duration_ms: SEGMENT_DURATION_MS,
-            memory_budget_bytes: NORMAL_MEMORY_BUDGET,
-            disk_budget_bytes: NORMAL_DISK_BUDGET,
-        }
-    }
-}
-
-/// One image of the screen, whichever Windows API delivered it.
-trait ScreenFrame {
-    /// Capture method, for the log.
-    fn method(&self) -> &'static str;
-    fn device(&self) -> &ID3D11Device;
-    fn device_context(&self) -> &ID3D11DeviceContext;
-    fn texture(&self) -> &ID3D11Texture2D;
-    fn desc(&self) -> D3D11_TEXTURE2D_DESC;
-    /// Performance counter time in 100 ns units, the clock audio uses too.
-    fn timestamp_100ns(&self) -> Result<i64, String>;
-    /// Whether this is the previous image with only the mouse pointer redrawn.
-    /// Asked only when the timestamp repeats.
-    fn is_previous_image(&self) -> bool;
-    /// Images of this session that Windows replaced before they were read.
-    fn missed_updates(&self) -> u64;
-    /// Waits of the capture method itself, if it has any.
-    fn waits(&self) -> ScreenWaits {
-        ScreenWaits::default()
-    }
-    /// Work of the graphics card to copy each screen image, if clipzy does it.
-    fn take_copy_gpu_time(&self) -> GpuStepTime {
-        GpuStepTime::default()
-    }
-}
-
-impl ScreenFrame for Frame<'_> {
-    fn method(&self) -> &'static str {
-        "Windows Graphics Capture"
-    }
-
-    fn device(&self) -> &ID3D11Device {
-        self.device()
-    }
-
-    fn device_context(&self) -> &ID3D11DeviceContext {
-        self.device_context()
-    }
-
-    fn texture(&self) -> &ID3D11Texture2D {
-        self.as_raw_texture()
-    }
-
-    fn desc(&self) -> D3D11_TEXTURE2D_DESC {
-        *self.desc()
-    }
-
-    fn timestamp_100ns(&self) -> Result<i64, String> {
-        self.timestamp()
-            .map(|timestamp| timestamp.Duration)
-            .map_err(|error| format!("Could not read WGC frame timestamp: {error}"))
-    }
-
-    fn is_previous_image(&self) -> bool {
-        // Older Windows versions do not report changed regions; there every
-        // repeated timestamp counts as a new image.
-        self.dirty_regions().is_ok_and(|regions| {
-            let areas = regions.iter().map(|region| {
-                u64::try_from(region.width).unwrap_or(0) * u64::try_from(region.height).unwrap_or(0)
-            });
-            is_same_image(areas, self.width(), self.height())
-        })
-    }
-
-    fn missed_updates(&self) -> u64 {
-        0
-    }
-}
-
-struct DuplicatedFrame<'a> {
-    screen: &'a ScreenDuplication,
-    timestamp_100ns: i64,
-}
-
-impl ScreenFrame for DuplicatedFrame<'_> {
-    fn method(&self) -> &'static str {
-        "Desktop Duplication"
-    }
-
-    fn device(&self) -> &ID3D11Device {
-        self.screen.device()
-    }
-
-    fn device_context(&self) -> &ID3D11DeviceContext {
-        self.screen.context()
-    }
-
-    fn texture(&self) -> &ID3D11Texture2D {
-        self.screen.texture()
-    }
-
-    fn desc(&self) -> D3D11_TEXTURE2D_DESC {
-        let mut desc = D3D11_TEXTURE2D_DESC::default();
-        // SAFETY: the output outlives the call.
-        unsafe { self.screen.texture().GetDesc(&mut desc) };
-        desc
-    }
-
-    fn timestamp_100ns(&self) -> Result<i64, String> {
-        Ok(self.timestamp_100ns)
-    }
-
-    fn is_previous_image(&self) -> bool {
-        // `ScreenDuplication` already leaves those out.
-        false
-    }
-
-    fn missed_updates(&self) -> u64 {
-        self.screen.missed_updates()
-    }
-
-    fn waits(&self) -> ScreenWaits {
-        self.screen.waits()
-    }
-
-    fn take_copy_gpu_time(&self) -> GpuStepTime {
-        self.screen.take_copy_gpu_time()
     }
 }
 
@@ -2081,122 +1769,4 @@ impl RollingBufferCapture {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use clipzy_core::{FrameRate, Resolution};
-
-    #[test]
-    fn gpu_surface_pool_covers_an_idle_burst_and_stays_bounded_at_4k() {
-        assert_eq!(super::gpu_surface_pool_capacity(1920, 1080), 12);
-        assert_eq!(super::gpu_surface_pool_capacity(2560, 1440), 8);
-        assert!(super::gpu_surface_pool_capacity(2560, 1440) >= cadence::IDLE_REPEAT_MAX_BURST);
-        assert_eq!(super::gpu_surface_pool_capacity(3840, 2160), 4);
-    }
-
-    #[test]
-    fn gpu_surface_route_is_preferred_by_default_and_can_be_overridden() {
-        assert!(gpu_surface_capture_preferred_from_env(None));
-        for value in ["1", "true", "TRUE", "yes", "on", " On ", "auto", "prefer"] {
-            assert!(
-                gpu_surface_capture_preferred_from_env(Some(value)),
-                "expected {value:?} to prefer the GPU-surface route"
-            );
-        }
-        for value in ["", "0", "false", "no", "off", "enabled", "  "] {
-            assert!(
-                !gpu_surface_capture_preferred_from_env(Some(value)),
-                "expected {value:?} to force the system-memory/readback route"
-            );
-        }
-    }
-
-    #[test]
-    fn hotkey_and_save_destination_changes_do_not_restart_capture() {
-        let previous = AppConfig::default();
-        let mut next = previous.clone();
-        next.hotkey = "F9".to_owned();
-        next.save_directory = std::path::PathBuf::from("C:\\clips");
-        next.system_audio_volume_percent = 75;
-        next.microphone_volume_percent = 80;
-
-        assert!(!capture_options_changed(&previous, &next));
-    }
-
-    #[test]
-    fn capture_retention_includes_final_gop_headroom() {
-        let config = AppConfig::default();
-        let options = CaptureOptions::from_config(&config);
-        assert_eq!(
-            options.retention_ms,
-            u64::from(config.clip_seconds) * 1_000 + REPLAY_FINALIZATION_HEADROOM_MS
-        );
-    }
-
-    #[test]
-    fn replay_duration_changes_restart_capture_retention() {
-        let previous = AppConfig::default();
-        let mut next = previous.clone();
-        next.clip_seconds = previous.clip_seconds - 5;
-
-        assert!(capture_options_changed(&previous, &next));
-    }
-
-    #[test]
-    fn frame_rate_and_resolution_changes_restart_capture() {
-        let previous = AppConfig::default();
-        let mut next = previous.clone();
-        next.frame_rate = FrameRate::Fps30;
-        assert!(capture_options_changed(&previous, &next));
-
-        let mut next = previous.clone();
-        next.resolution = Resolution::P720;
-        assert!(capture_options_changed(&previous, &next));
-    }
-
-    #[test]
-    fn default_replay_fits_in_memory_without_spilling_to_disk() {
-        let options = CaptureOptions::from_config(&AppConfig {
-            clip_seconds: 30,
-            resolution: clipzy_core::Resolution::P1080,
-            frame_rate: clipzy_core::FrameRate::Fps60,
-            ..AppConfig::default()
-        });
-        let expected_bytes = u64::from(options.bitrate) / 8 * options.retention_ms / 1_000;
-        // Leave room for encoder overshoot and the GOP being evicted.
-        assert!(expected_bytes * 5 / 4 < options.memory_budget_bytes);
-    }
-
-    #[test]
-    fn automatic_bitrate_scales_with_resolution_and_frame_rate() {
-        assert_eq!(automatic_bitrate(1_920, 1_080, 60), 40_000_000);
-        assert_eq!(automatic_bitrate(1_280, 720, 60), 17_777_777);
-        assert_eq!(automatic_bitrate(854, 480, 60), 7_907_407);
-        assert_eq!(automatic_bitrate(1_920, 1_080, 30), 20_000_000);
-        assert_eq!(automatic_bitrate(854, 480, 30), 3_953_703);
-        assert_eq!(automatic_bitrate(2_560, 1_080, 60), 50_000_000);
-        assert_eq!(automatic_bitrate(3_840, 2_160, 60), 50_000_000);
-        assert_eq!(automatic_bitrate_for_height(1_080, 60), 40_000_000);
-    }
-
-    #[test]
-    fn resolution_changes_restart_capture() {
-        let previous = AppConfig::default();
-        let mut next = previous.clone();
-        next.resolution = Resolution::P720;
-
-        assert!(capture_options_changed(&previous, &next));
-    }
-
-    #[test]
-    fn capture_options_follow_the_selected_resolution_height() {
-        let mut config = AppConfig::default();
-        for (resolution, height) in [
-            (Resolution::P480, 480),
-            (Resolution::P720, 720),
-            (Resolution::P1080, 1080),
-        ] {
-            config.resolution = resolution;
-            assert_eq!(CaptureOptions::from_config(&config).target_height, height);
-        }
-    }
-}
+mod tests;

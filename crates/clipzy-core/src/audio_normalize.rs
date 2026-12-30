@@ -273,26 +273,6 @@ impl PcmFormat {
     }
 }
 
-/// Decode one raw endpoint packet, downmix to stereo, and resample to 48 kHz.
-/// The timestamp is passed through untouched; packet sequencing/alignment stays
-/// the responsibility of the capture timeline, not this sample converter.
-pub fn normalize_packet(
-    format: &PcmFormat,
-    start_100ns: u64,
-    frame_count: u32,
-    data: &[u8],
-    silent: bool,
-) -> Result<NormalizedAudio, AudioNormalizeError> {
-    let decoded = decode_packet(format, frame_count, data, silent)?;
-    let frames = decoded.len();
-    let output_frames = resampled_frame_count(frames, format.sample_rate_hz);
-    let samples = resample_stereo(&decoded, frames, output_frames);
-    Ok(NormalizedAudio {
-        start_100ns,
-        samples,
-    })
-}
-
 fn decode_packet(
     format: &PcmFormat,
     frame_count: u32,
@@ -419,40 +399,6 @@ fn downmix(channels: &[f32]) -> (f32, f32) {
     }
 }
 
-fn resampled_frame_count(input_frames: usize, input_rate: u32) -> usize {
-    if input_frames == 0 {
-        return 0;
-    }
-    ((input_frames as u128 * u128::from(AUDIO_SAMPLE_RATE_HZ) + u128::from(input_rate) / 2)
-        / u128::from(input_rate))
-    .min(usize::MAX as u128) as usize
-}
-
-fn resample_stereo(input: &[[f32; 2]], input_frames: usize, output_frames: usize) -> Vec<f32> {
-    if output_frames == 0 || input_frames == 0 {
-        return Vec::new();
-    }
-    if input_frames == output_frames {
-        return input
-            .iter()
-            .flat_map(|frame| frame.iter().copied())
-            .collect();
-    }
-    let mut output = Vec::with_capacity(output_frames * AUDIO_CHANNELS);
-    for output_index in 0..output_frames {
-        let source_position = output_index as f64 * input_frames as f64 / output_frames as f64;
-        let first = (source_position.floor() as usize).min(input_frames - 1);
-        let second = (first + 1).min(input_frames - 1);
-        let fraction = (source_position - first as f64) as f32;
-        for channel in 0..AUDIO_CHANNELS {
-            let a = input[first][channel];
-            let b = input[second][channel];
-            output.push(a + (b - a) * fraction);
-        }
-    }
-    output
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -473,12 +419,17 @@ mod tests {
     fn mono_48khz_pcm16_is_duplicated_to_stereo_and_timestamp_is_preserved() {
         let input = format(16, 1, 48_000, PCM_FORMAT_TAG);
         let data = [0x00, 0x40, 0x00, 0xC0]; // +0.5, -0.5
-        let normalized = normalize_packet(&input, 123_456, 2, &data, false).unwrap();
+        let decoded = decode_packet(&input, 2, &data, false).unwrap();
+        assert_eq!(decoded, [[0.5, 0.5], [-0.5, -0.5]]);
+
+        // The last frame waits for the next packet.
+        let normalized = StreamingAudioNormalizer::new(48_000)
+            .unwrap()
+            .push_packet(&input, 123_456, 2, &data, false, false)
+            .unwrap()
+            .unwrap();
         assert_eq!(normalized.start_100ns, 123_456);
-        assert_eq!(normalized.samples.len(), 4);
-        assert!((normalized.samples[0] - 0.5).abs() < 0.0001);
-        assert_eq!(normalized.samples[0], normalized.samples[1]);
-        assert_eq!(normalized.samples[2], normalized.samples[3]);
+        assert_eq!(normalized.samples, [0.5, 0.5]);
     }
 
     #[test]
@@ -488,9 +439,8 @@ mod tests {
         for sample in [0.25f32, -0.5, 0.75, -1.0] {
             data.extend_from_slice(&sample.to_le_bytes());
         }
-        let normalized = normalize_packet(&input, 7, 2, &data, false).unwrap();
-        assert_eq!(normalized.samples, vec![0.25, -0.5, 0.75, -1.0]);
-        assert_eq!(normalized.start_100ns, 7);
+        let decoded = decode_packet(&input, 2, &data, false).unwrap();
+        assert_eq!(decoded, [[0.25, -0.5], [0.75, -1.0]]);
     }
 
     #[test]
@@ -504,25 +454,33 @@ mod tests {
             .into_iter()
             .flat_map(f32::to_le_bytes)
             .collect::<Vec<_>>();
-        let normalized = normalize_packet(&input, 42, 1, &data, false).unwrap();
-        assert_eq!(normalized.samples, vec![0.125, -0.25]);
+        let decoded = decode_packet(&input, 1, &data, false).unwrap();
+        assert_eq!(decoded, [[0.125, -0.25]]);
     }
 
     #[test]
     fn pcm24_signed_values_decode_correctly() {
         let input = format(24, 1, 48_000, PCM_FORMAT_TAG);
         let data = [0x00, 0x00, 0x40]; // +0.5
-        let normalized = normalize_packet(&input, 0, 1, &data, false).unwrap();
-        assert!((normalized.samples[0] - 0.5).abs() < 0.0001);
+        let decoded = decode_packet(&input, 1, &data, false).unwrap();
+        assert!((decoded[0][0] - 0.5).abs() < 0.0001);
     }
 
     #[test]
     fn resamples_44100_to_48000_without_changing_timestamp() {
         let input = format(16, 1, 44_100, PCM_FORMAT_TAG);
         let data = vec![0u8; 441 * 2];
-        let normalized = normalize_packet(&input, 99, 441, &data, false).unwrap();
-        assert_eq!(normalized.frame_count(), 480);
-        assert_eq!(normalized.start_100ns, 99);
+        let mut normalizer = StreamingAudioNormalizer::new(44_100).unwrap();
+        let mut push = |start| {
+            normalizer
+                .push_packet(&input, start, 441, &data, false, false)
+                .unwrap()
+                .unwrap()
+        };
+        let first = push(99);
+        let second = push(100_099);
+        assert_eq!((first.start_100ns, first.frame_count()), (99, 479));
+        assert_eq!((second.start_100ns, second.frame_count()), (99_890, 480));
     }
 
     #[test]
@@ -588,16 +546,15 @@ mod tests {
     #[test]
     fn silent_packet_produces_zero_samples_without_raw_data() {
         let input = format(32, 2, 48_000, IEEE_FLOAT_FORMAT_TAG);
-        let normalized = normalize_packet(&input, 0, 64, &[], true).unwrap();
-        assert_eq!(normalized.frame_count(), 64);
-        assert!(normalized.samples.iter().all(|sample| *sample == 0.0));
+        let decoded = decode_packet(&input, 64, &[], true).unwrap();
+        assert_eq!(decoded, [[0.0; 2]; 64]);
     }
 
     #[test]
     fn rejects_packet_with_inconsistent_length() {
         let input = format(16, 2, 48_000, PCM_FORMAT_TAG);
         assert_eq!(
-            normalize_packet(&input, 0, 2, &[0; 4], false),
+            decode_packet(&input, 2, &[0; 4], false),
             Err(AudioNormalizeError::InvalidPacketLength)
         );
     }

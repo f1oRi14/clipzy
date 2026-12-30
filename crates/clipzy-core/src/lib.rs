@@ -8,15 +8,14 @@ pub mod save_cooldown;
 
 pub use audio_buffer::{AudioBuffer, AudioBufferError, AudioChunk, AudioSnapshot};
 pub use audio_normalize::{
-    AudioNormalizeError, NormalizedAudio, PcmFormat, StreamingAudioNormalizer, normalize_packet,
+    AudioNormalizeError, NormalizedAudio, PcmFormat, StreamingAudioNormalizer,
 };
 pub use buffer::{
     BufferError, BufferLimits, BufferSnapshot, CircularBuffer, SegmentRef,
     remove_abandoned_sessions,
 };
 pub use config::{
-    AppConfig, CaptureMode, ConfigError, ConfigLoad, ConfigRecovery, ConfigStore, FrameRate,
-    Resolution,
+    AppConfig, ConfigError, ConfigLoad, ConfigRecovery, ConfigStore, FrameRate, Resolution,
 };
 pub use save_cooldown::SaveCooldown;
 
