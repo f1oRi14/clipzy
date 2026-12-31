@@ -48,10 +48,14 @@ elegidos, clipzy graba el predeterminado hasta que vuelva.
 
 Cuando se guarda un clip aparece un aviso chico sobre el juego, o en otro monitor si el
 juego está en pantalla completa exclusiva, donde Windows no muestra nada más. No sale en
-los clips. En el menú, `CLIP ALERT` permite apagarlo o sumarle un sonido, con su propio
-volumen. El sonido puede quedar grabado en el clip siguiente.
+los clips. En el menú, `CLIP ALERT` permite apagarlo, elegir dónde sale o
+sumarle un sonido, con su propio volumen. El sonido puede quedar grabado en el clip siguiente.
 
-clipzy graba el monitor principal. Al cerrar la ventana queda en la bandeja, junto
+clipzy graba el monitor principal. Si tenés más de uno, `MONITOR` en el menú los muestra
+como están en tu escritorio: tocá el que querés grabar. Mientras no esté conectado,
+clipzy graba el principal.
+
+Al cerrar la ventana queda en la bandeja, junto
 al reloj.
 
 Cuando hay una versión nueva, clipzy abre su ventana una vez para avisarte, nunca encima

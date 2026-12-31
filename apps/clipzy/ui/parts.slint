@@ -318,6 +318,45 @@ export component Panel inherits Rectangle {
     @children
 }
 
+// A small screen with the six places where something can show.
+export component PlacePicker inherits Rectangle {
+    // From left to right, and the top ones first.
+    in property <int> chosen;
+    in property <bool> enabled: true;
+    callback choose(int);
+    property <[string]> names: ["TOP LEFT", "TOP", "TOP RIGHT", "BOTTOM LEFT", "BOTTOM", "BOTTOM RIGHT"];
+    border-radius: 10px;
+    background: Theme.well;
+    border-width: 1px;
+    border-color: Theme.line;
+    opacity: root.enabled ? 1 : 0.4;
+    animate opacity { duration: 120ms; }
+    for name[index] in root.names: Rectangle {
+        property <length> cell: (root.width - 12px) / 3;
+        x: 6px + mod(index, 3) * self.cell;
+        y: index < 3 ? 6px : root.height - self.height - 6px;
+        width: self.cell;
+        height: (root.height - 12px) / 2;
+        accessible-role: button;
+        accessible-label: name;
+        accessible-checked: index == root.chosen;
+        accessible-enabled: root.enabled;
+        accessible-action-default => { if (root.enabled) { root.choose(index); } }
+        Rectangle {
+            x: mod(index, 3) == 0 ? 4px : mod(index, 3) == 1 ? (parent.width - self.width) / 2 : parent.width - self.width - 4px;
+            y: index < 3 ? 4px : parent.height - self.height - 4px;
+            width: 52px;
+            height: 18px;
+            border-radius: 5px;
+            background: index == root.chosen ? Theme.text
+                : touch.has-hover && root.enabled ? Theme.line : Theme.raised;
+            animate background { duration: 90ms; }
+        }
+        // The whole sixth of the screen can be clicked.
+        touch := TouchArea { clicked => { if (root.enabled) { root.choose(index); } } }
+    }
+}
+
 // The bar at the side of a text that does not fit.
 export component ScrollMark inherits Rectangle {
     in property <Point> at;

@@ -23,6 +23,7 @@ encoded again, so it takes a moment and does not lose quality.
 | `audio_capture.rs` | PC audio and microphone |
 | `audio_devices.rs` | The list of audio devices and the chosen ones |
 | `replay_save.rs`, `clip_folder.rs`, `remux.rs`, `mp4_edit_list.rs` | From the hotkey to the file |
+| `monitors.rs` | The connected monitors and which one is recorded |
 | `notification.rs`, `notification/` | The notification of a saved clip, and its sound |
 | `updates.rs`, `http.rs` | Looking for a new version and installing it |
 | `report.rs` | The report of a problem, taken from the log |
@@ -53,11 +54,12 @@ encoded again, so it takes a moment and does not lose quality.
   software encoder does heavy work and must not do this.
 - **Memory.** Up to 256 MB of video stay in RAM and older video goes to `%TEMP%`. If
   that disk is full, the oldest video is dropped.
-- **Restarts.** After an error or a change of main monitor, capture starts again and
+- **Restarts.** After an error or a change of monitor, capture starts again and
   continues the same timeline. A clip covers up to 10 seconds of interruption with
   the last image. If the size or the encoder changed, each part is a clip of its own,
-  because one MP4 cannot mix them. Sleep and changes of the capture settings empty
-  the replay. A change of resolution does not restart anything.
+  because one MP4 cannot mix them. Sleep, choosing another monitor and changes of the
+  capture settings empty the replay. A change of resolution restarts only Desktop
+  Duplication, and only for a larger size: it never counts as a failure.
 
 ## Publishing a version
 

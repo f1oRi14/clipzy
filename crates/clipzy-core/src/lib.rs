@@ -15,7 +15,8 @@ pub use buffer::{
     remove_abandoned_sessions,
 };
 pub use config::{
-    AppConfig, ConfigError, ConfigLoad, ConfigRecovery, ConfigStore, FrameRate, Resolution,
+    AppConfig, ConfigError, ConfigLoad, ConfigRecovery, ConfigStore, FrameRate, NotificationPlace,
+    Resolution,
 };
 pub use save_cooldown::SaveCooldown;
 

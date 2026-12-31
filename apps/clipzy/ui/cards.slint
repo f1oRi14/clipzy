@@ -1,5 +1,5 @@
 import { AboutSlint } from "std-widgets.slint";
-import { Button, Label, MenuRow, Panel, ScrollMark, Slider, Theme } from "parts.slint";
+import { Button, Label, MenuRow, Panel, PlacePicker, ScrollMark, Slider, Theme } from "parts.slint";
 
 component Card inherits Rectangle {
     // Children measure with these: for them, `parent` is the whole window.
@@ -135,11 +135,13 @@ export component AlertCard inherits Card {
     in property <bool> show;
     // From 0, without sound, to 100.
     in-out property <float> volume;
+    in property <int> place;
     callback show-toggled(bool);
+    callback place-chosen(int);
     callback volume-released(float);
     callback test();
     card-width: 380px;
-    card-height: 322px;
+    card-height: 458px;
     property <length> side: 28px;
     property <length> inside: root.card-width - 2 * root.side;
 
@@ -154,16 +156,25 @@ export component AlertCard inherits Card {
         checked: root.show;
         clicked => { root.show-toggled(!root.show); }
     }
+    PlacePicker {
+        x: (root.card-width - self.width) / 2;
+        y: 136px;
+        width: 208px;
+        height: 117px;
+        chosen: root.place;
+        enabled: root.show;
+        choose(place) => { root.place-chosen(place); }
+    }
     Rectangle {
         x: root.side;
-        y: 140px;
+        y: 276px;
         width: root.inside;
         height: 1px;
         background: Theme.raised;
     }
     Label {
         x: root.side;
-        y: 160px;
+        y: 296px;
         width: self.preferred-width;
         height: 20px;
         text: "SOUND";
@@ -171,7 +182,7 @@ export component AlertCard inherits Card {
     }
     Label {
         x: root.card-width - root.side - self.width;
-        y: 160px;
+        y: 296px;
         width: self.preferred-width;
         height: 20px;
         text: root.volume > 0 ? root.volume.to-fixed(0) + "%" : "OFF";
@@ -179,7 +190,7 @@ export component AlertCard inherits Card {
     }
     Slider {
         x: root.side;
-        y: 190px;
+        y: 326px;
         width: root.inside;
         // Quiet sounds need every value.
         snap: 2px;
@@ -201,6 +212,93 @@ export component AlertCard inherits Card {
             clicked => { root.test(); }
         }
         Button { width: 156px; height: 40px; text: "DONE"; strong: true; clicked => { root.close(); } }
+    }
+}
+
+// A connected monitor. Its place is inside the drawing of all of them.
+export struct MonitorBox {
+    id: string,
+    name: string,
+    size: string,
+    is-main: bool,
+    recorded: bool,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+}
+
+// The monitors as they are on the desk. The one that is lit is recorded.
+export component MonitorCard inherits Card {
+    in property <[MonitorBox]> monitors;
+    in property <length> drawing-width;
+    in property <length> drawing-height;
+    callback chosen(string);
+    card-width: root.drawing-width + 56px;
+    card-height: root.drawing-height + 214px;
+
+    Title { y: 26px; text: "monitor"; }
+    Rectangle {
+        x: 28px;
+        y: 84px;
+        width: root.drawing-width;
+        height: root.drawing-height;
+        for monitor in root.monitors: Rectangle {
+            // Between neighbors there is a gap.
+            x: monitor.x + 3px;
+            y: monitor.y + 3px;
+            width: monitor.width - 6px;
+            height: monitor.height - 6px;
+            border-radius: 9px;
+            background: monitor.recorded ? Theme.text : touch.has-hover ? Theme.raised-hover : Theme.raised;
+            animate background { duration: 120ms; }
+            border-width: monitor.recorded ? 0px : 1px;
+            border-color: Theme.edge;
+            accessible-role: button;
+            accessible-label: monitor.name + " " + monitor.size;
+            accessible-checked: monitor.recorded;
+            accessible-action-default => { root.chosen(monitor.id); }
+            VerticalLayout {
+                width: 100%;
+                height: 100%;
+                padding-left: 8px;
+                padding-right: 8px;
+                alignment: center;
+                spacing: 4px;
+                Label {
+                    text: monitor.name;
+                    size: 13px;
+                    tint: monitor.recorded ? Theme.on-strong : Theme.text;
+                }
+                if monitor.height > 64px && monitor.width > 90px: Label {
+                    text: monitor.size;
+                    size: 11px;
+                    weight: 500;
+                    tint: monitor.recorded ? Theme.line : Theme.soft;
+                }
+                if monitor.height > 84px && monitor.is-main: Label {
+                    text: "MAIN";
+                    size: 10px;
+                    tint: monitor.recorded ? Theme.line : Theme.faint;
+                }
+            }
+            touch := TouchArea { clicked => { root.chosen(monitor.id); } }
+        }
+    }
+    Note {
+        x: 28px;
+        y: 274px;
+        width: root.card-width - 56px;
+        text: "clipzy records the one that is lit.\nChanging it starts the replay again.";
+    }
+    Button {
+        x: (root.card-width - self.width) / 2;
+        y: root.card-height - 68px;
+        width: 156px;
+        height: 40px;
+        text: "DONE";
+        strong: true;
+        clicked => { root.close(); }
     }
 }
 

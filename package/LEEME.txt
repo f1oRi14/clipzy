@@ -15,8 +15,10 @@ No cambian solos, aunque conectes un joystick.
 Si la carpeta de clips no se puede usar, el clip va al escritorio.
 
 Cuando se guarda un clip aparece un aviso arriba a la derecha. En "CLIP ALERT", en el
-menú, elegís si se ve y a qué volumen suena. El aviso no sale en los clips; el sonido puede escucharse en el siguiente. Si un juego en pantalla completa
+menú, elegís si se ve, en qué lugar y a qué volumen suena. El aviso no sale en los clips; el sonido puede escucharse en el siguiente. Si un juego en pantalla completa
 exclusiva lo tapa, el aviso va al otro monitor; si no tenés otro, queda el sonido.
+
+Si tenés más de un monitor, en "MONITOR", en el menú, tocás el que querés grabar.
 
 Si ves un borde amarillo, lo dibuja Windows y no sale en los clips. Abrí el
 menú de arriba a la derecha. Si está "REMOVE CAPTURE BORDER", elegila y activá los permisos de esa

@@ -16,13 +16,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+use clipzy_core::NotificationPlace;
+use parking_lot::Mutex;
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-        Graphics::Gdi::{
-            EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTOPRIMARY,
-            MONITORINFO, MonitorFromWindow,
-        },
+        Foundation::{E_FAIL, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM},
+        Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromWindow},
         Media::Audio::{PlaySoundW, SND_MEMORY, SND_NODEFAULT, SND_SYNC},
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -41,8 +40,10 @@ use windows::{
             },
         },
     },
-    core::{BOOL, PCWSTR, Result, w},
+    core::{Error, PCWSTR, Result, w},
 };
+
+use crate::monitors::{self, Area};
 
 mod picture;
 
@@ -56,10 +57,11 @@ const GOOD: Rgb = 0x004A_DE80;
 const WARNING: Rgb = 0x00D3_AD72;
 const BAD: Rgb = 0x00E5_706F;
 
-/// From the corner of the monitor to the panel. The top one leaves free the
-/// buttons of a maximized window.
-const RIGHT: f32 = MARGIN;
+/// From the edges of the monitor to the panel. The top one leaves free the buttons
+/// of a maximized window, and the bottom one the taskbar.
+const SIDE: f32 = MARGIN;
 const TOP: f32 = 44.0;
+const BOTTOM: f32 = 72.0;
 /// How far it travels while it appears.
 const TRAVEL: f32 = 18.0;
 
@@ -130,14 +132,15 @@ fn length_text(duration_ms: u64) -> String {
 /// Can be used from any thread.
 #[derive(Clone)]
 pub(crate) struct Notifier {
-    sender: Sender<Notice>,
+    sender: Sender<(Notice, NotificationPlace)>,
     visible: Arc<AtomicBool>,
+    place: Arc<Mutex<NotificationPlace>>,
     /// From 0 to 100. Nothing plays at 0.
     volume: Arc<AtomicU8>,
 }
 
 impl Notifier {
-    pub(crate) fn start(visible: bool, volume: u8) -> Self {
+    pub(crate) fn start(visible: bool, place: NotificationPlace, volume: u8) -> Self {
         let (sender, receiver) = mpsc::channel();
         let worker = thread::Builder::new()
             .name("clipzy-notification".to_owned())
@@ -148,6 +151,7 @@ impl Notifier {
         Self {
             sender,
             visible: Arc::new(visible.into()),
+            place: Arc::new(Mutex::new(place)),
             volume: Arc::new(volume.into()),
         }
     }
@@ -163,13 +167,17 @@ impl Notifier {
         self.visible.store(visible, Ordering::Relaxed);
     }
 
+    pub(crate) fn set_place(&self, place: NotificationPlace) {
+        *self.place.lock() = place;
+    }
+
     pub(crate) fn set_volume(&self, volume: u8) {
         self.volume.store(volume, Ordering::Relaxed);
     }
 
     fn show(&self, notice: Notice) {
         // It fails only if the thread could not start, which is in the log.
-        let _ = self.sender.send(notice);
+        let _ = self.sender.send((notice, *self.place.lock()));
     }
 }
 
@@ -209,13 +217,13 @@ fn at_volume(sound: &[u8], volume: u8) -> Vec<u8> {
     changed
 }
 
-fn show_notices(receiver: &Receiver<Notice>) {
+fn show_notices(receiver: &Receiver<(Notice, NotificationPlace)>) {
     // SAFETY: it only changes this thread. Without it, Windows would stretch the
     // picture on screens that are not at 100 %.
     unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let mut next = receiver.recv().ok();
-    while let Some(notice) = next {
-        next = match show_notice(notice, receiver) {
+    while let Some((notice, place)) = next {
+        next = match show_notice(notice, place, receiver) {
             Ok(Some(newer)) => Some(newer),
             Ok(None) => receiver.recv().ok(),
             Err(error) => {
@@ -227,14 +235,18 @@ fn show_notices(receiver: &Receiver<Notice>) {
 }
 
 /// Returns the notice that arrived meanwhile, which takes its place.
-fn show_notice(notice: Notice, receiver: &Receiver<Notice>) -> Result<Option<Notice>> {
-    let place = Place::find()?;
+fn show_notice(
+    notice: Notice,
+    place: NotificationPlace,
+    receiver: &Receiver<(Notice, NotificationPlace)>,
+) -> Result<Option<(Notice, NotificationPlace)>> {
+    let screen = Screen::find()?;
     let content = Content {
         text: notice.text(),
         detail: &notice.detail(),
         light: notice.light(),
     };
-    let picture = Picture::new(&content, place.scale)?;
+    let picture = Picture::new(&content, screen.scale)?;
     // The window exists only while it shows. One that waits hidden would have to
     // answer the messages that Windows sends to all of them.
     let window = NoticeWindow::new()?;
@@ -249,7 +261,7 @@ fn show_notice(notice: Notice, receiver: &Receiver<Notice>) -> Result<Option<Not
             if drawn.is_none_or(|last: Look| last.light != look.light) {
                 picture.draw(look.light)?;
             }
-            let corner = place.corner(&picture, look.away);
+            let corner = screen.corner(place, picture.size(), look.away);
             picture.show(window.0, corner, look.opacity)?;
             if drawn.is_none() {
                 window.appear();
@@ -298,14 +310,14 @@ impl Look {
     }
 }
 
-/// The corner of the monitor that shows the notification.
-struct Place {
-    right: i32,
-    top: i32,
+/// The monitor that shows the notification.
+struct Screen {
+    area: Area,
     scale: f32,
 }
 
-impl Place {
+impl Screen {
+    /// The one being recorded, unless a game in exclusive fullscreen covers it.
     fn find() -> Result<Self> {
         // SAFETY: neither call receives pointers.
         let (in_use, state) = unsafe {
@@ -315,48 +327,46 @@ impl Place {
             )
         };
         let covered = state.is_ok_and(|state| state == QUNS_RUNNING_D3D_FULL_SCREEN);
-        let other = monitors().into_iter().find(|monitor| *monitor != in_use);
-        Self::on(other.filter(|_| covered).unwrap_or(in_use))
-    }
-
-    fn on(monitor: HMONITOR) -> Result<Self> {
-        let mut info = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
+        let recorded =
+            monitors::recorded().ok_or_else(|| Error::new(E_FAIL, "there is no monitor"))?;
+        let is_free = |monitor: &monitors::Monitor| monitor.handle() != in_use;
+        let monitor = if covered && !is_free(&recorded) {
+            let other = monitors::connected().into_iter().find(is_free);
+            other.unwrap_or(recorded)
+        } else {
+            recorded
         };
         let (mut dpi, mut dpi_y) = (96, 96);
-        // SAFETY: the pointers live until each call returns.
-        unsafe {
-            GetMonitorInfoW(monitor, &mut info).ok()?;
-            GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y)?;
-        }
+        // SAFETY: the pointers live until the call returns.
+        unsafe { GetDpiForMonitor(monitor.handle(), MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y)? };
         Ok(Self {
-            right: info.rcMonitor.right,
-            top: info.rcMonitor.top,
+            area: monitor.area,
             scale: dpi as f32 / 96.0,
         })
     }
 
-    /// Of the picture, which is larger than the panel.
-    fn corner(&self, picture: &Picture, away: f32) -> POINT {
+    /// Of the picture, which is larger than the panel. It arrives from the nearest
+    /// edge.
+    fn corner(&self, place: NotificationPlace, picture: SIZE, away: f32) -> POINT {
+        use NotificationPlace::{Bottom, BottomLeft, BottomRight, Top, TopLeft, TopRight};
         let pixels = |length: f32| (length * self.scale).round() as i32;
-        POINT {
-            x: self.right - picture.size().cx + pixels(MARGIN - RIGHT + TRAVEL * away),
-            y: self.top + pixels(TOP - MARGIN),
-        }
+        let area = &self.area;
+        let travel = pixels(TRAVEL * away);
+        let x = match place {
+            TopLeft | BottomLeft => area.left + pixels(SIDE - MARGIN) - travel,
+            Top | Bottom => (area.left + area.right - picture.cx) / 2,
+            TopRight | BottomRight => area.right - picture.cx - pixels(SIDE - MARGIN) + travel,
+        };
+        let top = area.top + pixels(TOP - MARGIN);
+        let bottom = area.bottom - picture.cy - pixels(BOTTOM - MARGIN);
+        let y = match place {
+            TopLeft | TopRight => top,
+            Top => top - travel,
+            BottomLeft | BottomRight => bottom,
+            Bottom => bottom + travel,
+        };
+        POINT { x, y }
     }
-}
-
-fn monitors() -> Vec<HMONITOR> {
-    unsafe extern "system" fn add(monitor: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> BOOL {
-        // SAFETY: it is the list that `monitors` gave, which is still there.
-        unsafe { (*(list.0 as *mut Vec<HMONITOR>)).push(monitor) };
-        true.into()
-    }
-    let mut list = Vec::new();
-    // SAFETY: the list outlives the call, which ends after the last monitor.
-    let _ = unsafe { EnumDisplayMonitors(None, None, Some(add), LPARAM(&raw mut list as isize)) };
-    list
 }
 
 struct NoticeWindow(HWND);
@@ -499,6 +509,35 @@ mod tests {
                 picture.draw(1.0).unwrap();
                 let size = picture.size();
                 assert!(size.cx as f32 > 200.0 * scale && size.cy as f32 > 90.0 * scale);
+            }
+        }
+    }
+
+    #[test]
+    fn it_goes_to_the_chosen_place() {
+        use NotificationPlace::{Bottom, BottomLeft, BottomRight, Top, TopLeft, TopRight};
+        // A monitor to the left of the main one.
+        let screen = Screen {
+            area: Area {
+                left: -1920,
+                top: 0,
+                right: 0,
+                bottom: 1080,
+            },
+            scale: 1.0,
+        };
+        let size = SIZE { cx: 260, cy: 100 };
+        for (place, still, arriving) in [
+            (TopLeft, (-1920, 20), (-1938, 20)),
+            (Top, (-1090, 20), (-1090, 2)),
+            (TopRight, (-260, 20), (-242, 20)),
+            (BottomLeft, (-1920, 932), (-1938, 932)),
+            (Bottom, (-1090, 932), (-1090, 950)),
+            (BottomRight, (-260, 932), (-242, 932)),
+        ] {
+            for (away, expected) in [(0.0, still), (1.0, arriving)] {
+                let corner = screen.corner(place, size, away);
+                assert_eq!((corner.x, corner.y), expected, "{place:?}");
             }
         }
     }

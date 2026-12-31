@@ -2,7 +2,7 @@ import "../../../assets/fonts/InterDisplay-Medium.otf";
 import "../../../assets/fonts/InterDisplay-SemiBold.otf";
 import "../../../assets/fonts/Prompt-Bold.ttf";
 import { Palette } from "std-widgets.slint";
-import { AboutCard, AlertCard, ReportCard, UpdateCard } from "cards.slint";
+import { AboutCard, AlertCard, MonitorBox, MonitorCard, ReportCard, UpdateCard } from "cards.slint";
 import { Button, Choice, Hint, Icon, IconButton, Icons, Label, MenuLine, MenuRow, Panel, Slider, Theme, Tip, Wordmark } from "parts.slint";
 
 // The list of audio devices that is open.
@@ -262,6 +262,12 @@ export component AppWindow inherits Window {
     // Volume of the sound of a saved clip.
     in-out property <float> clip_sound: 0;
     in-out property <bool> alert_open: false;
+    in-out property <int> notification_place: 2;
+    in property <[MonitorBox]> monitors;
+    in-out property <bool> monitor_open: false;
+    // Room for the drawing of the monitors.
+    out property <length> monitors_width: 384px;
+    out property <length> monitors_height: 176px;
     in property <bool> capture_border_blocked: false;
     // Windows 10 never shows the border, so it needs no option.
     in property <bool> capture_border_options: false;
@@ -294,6 +300,9 @@ export component AppWindow inherits Window {
     callback close_to_tray_toggled(bool);
     callback clip_notification_toggled(bool);
     callback clip_sound_released(float);
+    callback notification_place_chosen(int);
+    callback monitors_requested();
+    callback monitor_chosen(string);
     callback clip_alert_tested();
     callback yellow_border_fix_toggled(bool);
     callback audio_menu_requested(AudioMenu);
@@ -303,6 +312,9 @@ export component AppWindow inherits Window {
     callback open_download_page();
     callback report_requested();
     callback open_report_page();
+
+    // They may have changed since the last time.
+    changed menu_open => { if (root.menu_open) { root.monitors_requested(); } }
 
     // The window is always dark, also when Windows uses the light theme.
     init => { Palette.color-scheme = ColorScheme.dark; }
@@ -470,6 +482,13 @@ export component AppWindow inherits Window {
                     root.alert_open = true;
                 }
             }
+            if root.monitors.length > 1: MenuRow {
+                text: "MONITOR";
+                clicked => {
+                    root.menu_open = false;
+                    root.monitor_open = true;
+                }
+            }
             MenuLine { }
             // While Windows denies borderless capture, its settings come first.
             if root.capture_border_blocked && !root.yellow_border_fix: MenuRow {
@@ -577,10 +596,19 @@ export component AppWindow inherits Window {
     if root.alert_open: AlertCard {
         show: root.clip_notification;
         volume <=> root.clip_sound;
+        place: root.notification_place;
+        place-chosen(place) => { root.notification_place_chosen(place); }
         show-toggled(show) => { root.clip_notification_toggled(show); }
         volume-released(volume) => { root.clip_sound_released(volume); }
         test => { root.clip_alert_tested(); }
         close => { root.alert_open = false; }
+    }
+    if root.monitor_open: MonitorCard {
+        monitors: root.monitors;
+        drawing-width: root.monitors_width;
+        drawing-height: root.monitors_height;
+        chosen(id) => { root.monitor_chosen(id); }
+        close => { root.monitor_open = false; }
     }
     if root.report_open: ReportCard {
         report: root.report_text;

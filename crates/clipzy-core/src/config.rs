@@ -108,6 +108,31 @@ impl<'de> Deserialize<'de> for FrameRate {
     }
 }
 
+/// Where the notification of a clip shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationPlace {
+    TopLeft,
+    Top,
+    #[default]
+    TopRight,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+impl NotificationPlace {
+    /// In reading order.
+    pub const ALL: [Self; 6] = [
+        Self::TopLeft,
+        Self::Top,
+        Self::TopRight,
+        Self::BottomLeft,
+        Self::Bottom,
+        Self::BottomRight,
+    ];
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
@@ -132,8 +157,11 @@ pub struct AppConfig {
     /// Reads the screen in a way that never draws a border. For PCs where Windows
     /// draws it even though clipzy may hide it.
     pub yellow_border_fix: bool,
+    /// Windows identifier of the monitor to record. `None` follows the main one.
+    pub monitor_id: Option<String>,
     /// Tells on the screen that a clip was saved.
     pub clip_notification: bool,
+    pub notification_place: NotificationPlace,
     /// Volume of the sound of a saved clip (0-100 percent). Silent by default,
     /// because the next clip records it.
     pub clip_sound_percent: u8,
@@ -160,7 +188,9 @@ impl Default for AppConfig {
             start_with_windows: false,
             close_to_tray: true,
             yellow_border_fix: false,
+            monitor_id: None,
             clip_notification: true,
+            notification_place: NotificationPlace::TopRight,
             clip_sound_percent: 0,
             offered_version: None,
         }
@@ -674,6 +704,8 @@ mod tests {
         config.clip_seconds = 45;
         config.system_audio_device_id = Some("speakers".to_owned());
         config.microphone_device_id = Some("device-id".to_owned());
+        config.monitor_id = Some("monitor".to_owned());
+        config.notification_place = NotificationPlace::BottomLeft;
 
         store.save(&config).unwrap();
         config.clip_seconds = 90;

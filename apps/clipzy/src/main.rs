@@ -23,6 +23,7 @@ mod hardware_diagnostics;
 mod http;
 mod log_file;
 mod mft_encoder;
+mod monitors;
 mod mp4_edit_list;
 mod notification;
 mod nv12_buffer;
@@ -92,10 +93,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let ui = AppWindow::new()?;
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     ui.set_creator_name(CREATOR_NAME.into());
-    let notifier = Notifier::start(config.clip_notification, config.clip_sound_percent);
+    let notifier = Notifier::start(
+        config.clip_notification,
+        config.notification_place,
+        config.clip_sound_percent,
+    );
     let settings = Settings::new(&ui, config.clone(), store);
     check_capture_border(&ui);
     capture::set_yellow_border_fix(config.yellow_border_fix);
+    monitors::choose(config.monitor_id.clone());
 
     let (save_sender, save_worker) = replay_save::start_worker(ui.as_weak(), notifier.clone(), {
         let settings = settings.clone();
@@ -109,6 +115,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let runtime = Rc::clone(&runtime);
         move |next, previous| runtime.borrow_mut().apply(next, previous)
     });
+    connect_monitors(&ui, settings.clone(), power_events.clone());
     connect_border_shortcut(&ui, power_events.clone());
     connect_border_fix(&ui, settings.clone(), power_events.clone());
     report::connect(&ui, settings.clone());
@@ -228,6 +235,54 @@ fn connect_border_fix(ui: &AppWindow, settings: Settings, power_events: PowerEve
         capture::set_yellow_border_fix(enabled);
         power_events.send(CapturePowerEvent::BorderFixChanged);
     });
+}
+
+/// The choice applies at once, like everything in the menu.
+fn connect_monitors(ui: &AppWindow, settings: Settings, power_events: PowerEvents) {
+    let weak = ui.as_weak();
+    ui.on_monitors_requested(move || {
+        if let Some(ui) = weak.upgrade() {
+            show_monitors(&ui);
+        }
+    });
+    let weak = ui.as_weak();
+    ui.on_monitor_chosen(move |id| {
+        settings.save_monitor(id.as_str());
+        if monitors::choose(Some(id.into())) {
+            power_events.send(CapturePowerEvent::MonitorChosen);
+        }
+        if let Some(ui) = weak.upgrade() {
+            show_monitors(&ui);
+        }
+    });
+}
+
+/// Draws them like Windows does in its settings.
+fn show_monitors(ui: &AppWindow) {
+    let monitors = monitors::connected();
+    let recorded = monitors::recorded().map(|monitor| monitor.id);
+    let areas: Vec<_> = monitors.iter().map(|monitor| monitor.area).collect();
+    let places = monitors::drawing(&areas, ui.get_monitors_width(), ui.get_monitors_height());
+    let drawn = monitors.iter().zip(places).map(|(monitor, place)| {
+        let [x, y, width, height] = place;
+        let area = monitor.area;
+        MonitorBox {
+            id: (&monitor.id).into(),
+            name: monitor
+                .name()
+                .unwrap_or_else(|| "Monitor".to_owned())
+                .into(),
+            size: format!("{} x {}", area.right - area.left, area.bottom - area.top).into(),
+            is_main: monitor.is_main,
+            recorded: Some(&monitor.id) == recorded.as_ref(),
+            x,
+            y,
+            width,
+            height,
+        }
+    });
+    let drawn: Vec<MonitorBox> = drawn.collect();
+    ui.set_monitors(slint::ModelRc::new(slint::VecModel::from(drawn)));
 }
 
 /// The border is a Windows privacy choice. clipzy only opens the page that

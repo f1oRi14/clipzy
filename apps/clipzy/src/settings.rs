@@ -12,7 +12,7 @@ use std::{
     },
 };
 
-use clipzy_core::{AppConfig, ConfigStore, FrameRate, Resolution};
+use clipzy_core::{AppConfig, ConfigStore, FrameRate, NotificationPlace, Resolution};
 use parking_lot::Mutex;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -67,6 +67,7 @@ impl Settings {
         ui.set_yellow_border_fix(config.yellow_border_fix);
         ui.set_clip_notification(config.clip_notification);
         ui.set_clip_sound(f32::from(config.clip_sound_percent));
+        ui.set_notification_place(place_index(config.notification_place));
         ui.set_pending_changes(false);
         ui.set_settings_status("SETTINGS UP TO DATE".into());
         Self {
@@ -160,6 +161,19 @@ impl Settings {
             }
         });
         let settings = self.clone();
+        ui.on_notification_place_chosen({
+            let notifier = notifier.clone();
+            move |index| {
+                let place = usize::try_from(index)
+                    .ok()
+                    .and_then(|index| NotificationPlace::ALL.get(index).copied())
+                    .unwrap_or_default();
+                settings.save_now(|config| config.notification_place = place);
+                settings.with_ui(|ui| ui.set_notification_place(place_index(place)));
+                notifier.set_place(place);
+            }
+        });
+        let settings = self.clone();
         ui.on_clip_sound_released({
             let notifier = notifier.clone();
             move |value| {
@@ -250,6 +264,10 @@ impl Settings {
 
     pub fn save_offer(&self, version: &str) {
         self.save_now(|config| config.offered_version = Some(version.to_owned()));
+    }
+
+    pub fn save_monitor(&self, id: &str) {
+        self.save_now(|config| config.monitor_id = Some(id.to_owned()));
     }
 
     pub fn save_yellow_border_fix(&self, enabled: bool) {
@@ -385,6 +403,14 @@ impl Settings {
         self.show_pending_changes();
         publish_status(&self.ui, status, true);
     }
+}
+
+/// Its position in the drawing of the window.
+fn place_index(place: NotificationPlace) -> i32 {
+    let index = NotificationPlace::ALL
+        .iter()
+        .position(|each| *each == place);
+    index.map_or(0, |index| index as i32)
 }
 
 /// Writes the name of a device next to its volume.

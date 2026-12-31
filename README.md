@@ -48,10 +48,14 @@ clipzy records the default one until it is back.
 
 When a clip is saved, a small notification appears over the game, or on another
 monitor if the game is in exclusive fullscreen, where Windows shows nothing else.
-It is not part of the clips. In the menu, `CLIP ALERT` turns it off or adds a sound,
-with its own volume. The next clip can record the sound.
+It is not part of the clips. In the menu, `CLIP ALERT` turns it off, chooses where
+it shows or adds a sound, with its own volume. The next clip can record the sound.
 
-clipzy records the main monitor. Closing the window leaves it in the tray, next
+clipzy records the main monitor. With more than one, `MONITOR` in the menu shows them as
+they are on your desk: click the one to record. While it is not connected, clipzy
+records the main one.
+
+Closing the window leaves it in the tray, next
 to the clock.
 
 When there is a new version, clipzy opens its window once to tell you, never over a

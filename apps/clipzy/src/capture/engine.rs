@@ -2,7 +2,7 @@
 //!
 //! A supervisor thread starts the session, repeats frames while the screen is
 //! still, and starts a new session after an error, a monitor change or sleep.
-//! Only sleep empties the replay.
+//! Only sleep and choosing another monitor empty the replay.
 
 use std::{
     sync::{
@@ -35,6 +35,7 @@ use super::{
 use crate::{
     audio_capture::AudioRuntime,
     audio_devices::{AudioDevice, AudioSource, ChosenDevices},
+    monitors,
     screen_duplication::ScreenDuplication,
     thread_priority::{RealtimeTask, RealtimeThread},
 };
@@ -110,6 +111,9 @@ pub enum CapturePowerEvent {
     Suspend,
     Resume,
     DisplayChanged,
+    /// The user chose another monitor. The replay starts again, so that no clip
+    /// mixes both.
+    MonitorChosen,
     /// Windows started allowing borderless capture while clipzy was running.
     /// The border is fixed when a WGC session starts, so it must be replaced.
     BorderAllowed,
@@ -266,19 +270,17 @@ fn start_capture_session(
     options: CaptureOptions,
     on_event: &CaptureEventCallback,
 ) -> Result<CaptureControl<RollingBufferCapture, String>, String> {
-    let monitor = Monitor::primary()
-        .map_err(|error| format!("Could not locate the primary monitor: {error}"))?;
+    let monitor = monitors::recorded().ok_or("Windows reports no monitor")?;
+    let monitor = Monitor::from_raw_hmonitor(monitor.handle().0);
     let width = monitor
         .width()
-        .map_err(|error| format!("Could not read primary monitor width: {error}"))?
+        .map_err(|error| format!("Could not read the monitor width: {error}"))?
         & !1;
     let height = monitor
         .height()
-        .map_err(|error| format!("Could not read primary monitor height: {error}"))?
+        .map_err(|error| format!("Could not read the monitor height: {error}"))?
         & !1;
-    let display_name = monitor
-        .name()
-        .unwrap_or_else(|_| "Primary monitor".to_owned());
+    let display_name = monitor.name().unwrap_or_else(|_| "Monitor".to_owned());
     let adapter_name = monitor
         .device_string()
         .unwrap_or_else(|_| "Unknown display adapter".to_owned());
@@ -460,6 +462,7 @@ type CaptureSession = CaptureControl<RollingBufferCapture, String>;
 enum SessionEnd {
     Stop,
     Sleep,
+    OtherMonitor,
     Restart(&'static str),
     Failed,
 }
@@ -509,6 +512,16 @@ impl Supervisor {
                     stop_session(session);
                     store_last_images(&capture);
                     self.report_interruption();
+                    if !self.wait_for_changes_to_settle() {
+                        return;
+                    }
+                    attempt = 0;
+                }
+                SessionEnd::OtherMonitor => {
+                    tracing::info!("Recording the chosen monitor");
+                    stop_session(session);
+                    self.report_interruption();
+                    self.empty_replay();
                     if !self.wait_for_changes_to_settle() {
                         return;
                     }
@@ -579,8 +592,9 @@ impl Supervisor {
                     CapturePowerEvent::Suspend => return SessionEnd::Sleep,
                     CapturePowerEvent::Resume => {}
                     CapturePowerEvent::DisplayChanged => {
-                        return SessionEnd::Restart("the main monitor changed");
+                        return SessionEnd::Restart("the monitor changed");
                     }
+                    CapturePowerEvent::MonitorChosen => return SessionEnd::OtherMonitor,
                     CapturePowerEvent::BorderAllowed => {
                         return SessionEnd::Restart("the capture border can be hidden");
                     }
@@ -608,6 +622,9 @@ impl Supervisor {
                 Ok(CaptureSupervisorCommand::Power(CapturePowerEvent::Suspend)) => {
                     return self.wait_for_resume();
                 }
+                Ok(CaptureSupervisorCommand::Power(CapturePowerEvent::MonitorChosen)) => {
+                    self.empty_replay();
+                }
                 Ok(CaptureSupervisorCommand::Power(_)) => {}
                 Err(RecvTimeoutError::Timeout) => return true,
             }
@@ -622,11 +639,15 @@ impl Supervisor {
                 Ok(CaptureSupervisorCommand::Power(_)) => {}
             }
         }
+        self.empty_replay();
+        true
+    }
+
+    fn empty_replay(&self) {
         self.buffer.lock().clear();
         for audio in &self.audio_buffers {
             audio.lock().clear();
         }
-        true
     }
 
     fn wait_before_retry(&self, attempt: u32, reason: &str) -> bool {
@@ -642,6 +663,10 @@ impl Supervisor {
             Ok(CaptureSupervisorCommand::Stop) | Err(RecvTimeoutError::Disconnected) => false,
             Ok(CaptureSupervisorCommand::Power(CapturePowerEvent::Suspend)) => {
                 self.wait_for_resume()
+            }
+            Ok(CaptureSupervisorCommand::Power(CapturePowerEvent::MonitorChosen)) => {
+                self.empty_replay();
+                true
             }
             Ok(CaptureSupervisorCommand::Power(_)) | Err(RecvTimeoutError::Timeout) => true,
         }
@@ -913,5 +938,53 @@ mod tests {
         let report = crate::remux::remux_snapshot(&clip, None, None, &path, 100, 100).unwrap();
         println!("RESULT {report:?}");
         assert!(report.max_visible_frame_gap_100ns < 15_000_000);
+    }
+
+    /// `cargo test -p clipzy each_monitor -- --ignored --nocapture --test-threads=1`
+    #[test]
+    #[ignore = "needs an active monitor and an H.264 encoder"]
+    fn each_monitor_can_be_chosen_while_recording() {
+        // SAFETY: balanced only by the end of the process.
+        let _ = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }.unwrap();
+        for method in ["wgc", "duplication"] {
+            // SAFETY: this test runs alone and sets the variable before the
+            // engine creates its threads.
+            unsafe { std::env::set_var(CAPTURE_METHOD_ENV, method) };
+            monitors::choose(None);
+            let options = CaptureOptions::from_config(&AppConfig::default());
+            let engine =
+                WindowsCaptureEngine::start(|_| {}, options, &ChosenDevices::default()).unwrap();
+            let shared = engine.shared_buffer();
+            let events = engine.power_event_sender();
+            let mut others = monitors::connected();
+            others.sort_by_key(|monitor| monitor.is_main);
+            for (turn, monitor) in others.iter().enumerate() {
+                std::thread::sleep(Duration::from_secs(3));
+                let generation = shared.lock().timeline_generation();
+                assert_eq!(generation, turn as u64);
+                if !monitors::choose(Some(monitor.id.clone())) {
+                    // With only one monitor there is nothing to change.
+                    break;
+                }
+                events.send(CapturePowerEvent::MonitorChosen).unwrap();
+                let started = Instant::now();
+                loop {
+                    std::thread::sleep(Duration::from_millis(50));
+                    let buffer = shared.lock();
+                    let recorded_ms = buffer.latest_end_ms().unwrap_or(0);
+                    if buffer.timeline_generation() > generation && recorded_ms > 1_000 {
+                        println!(
+                            "{method} {:?} after {:?}",
+                            monitor.name(),
+                            started.elapsed()
+                        );
+                        break;
+                    }
+                    assert!(started.elapsed() < Duration::from_secs(10), "{method}");
+                }
+            }
+            drop(engine);
+            monitors::choose(None);
+        }
     }
 }

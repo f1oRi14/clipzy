@@ -26,9 +26,7 @@ use windows::{
             GetLastError, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WAIT_OBJECT_0, WPARAM,
         },
         Graphics::Gdi::{
-            DISPLAY_DEVICEW, EnumDisplayDevicesW, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST,
-            MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MONITORINFOEXW, MonitorFromPoint,
-            MonitorFromWindow,
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
         },
         System::{
             LibraryLoader::GetModuleHandleW,
@@ -45,17 +43,19 @@ use windows::{
             },
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-                DestroyWindow, DispatchMessageW, EDD_GET_DEVICE_INTERFACE_NAME, GetCursorPos,
-                GetMessageW, HICON, IDI_APPLICATION, LoadIconW, MF_STRING, MSG, PostMessageW,
-                PostThreadMessageW, RegisterClassW, RegisterWindowMessageW, SW_SHOWNORMAL,
-                SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-                TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_LBUTTONDBLCLK,
-                WM_LBUTTONUP, WM_NULL, WM_QUIT, WM_RBUTTONUP, WNDCLASSW,
+                DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, HICON, IDI_APPLICATION,
+                LoadIconW, MF_STRING, MSG, PostMessageW, PostThreadMessageW, RegisterClassW,
+                RegisterWindowMessageW, SW_SHOWNORMAL, SetForegroundWindow, TPM_NONOTIFY,
+                TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
+                WINDOW_STYLE, WM_APP, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_QUIT,
+                WM_RBUTTONUP, WNDCLASSW,
             },
         },
     },
     core::{BOOL, HSTRING, PCWSTR, w},
 };
+
+use crate::monitors;
 
 // Windows 8+ power-broadcast opt-in. Merely owning a hidden top-level HWND is
 // not sufficient on systems using Desktop Activity Moderator; explicitly
@@ -226,61 +226,6 @@ pub fn open_page(address: &str) -> Result<(), String> {
     }
 }
 
-/// Identity of the monitor clipzy captures, as last seen by the tray window.
-static PRIMARY_MONITOR: Mutex<Option<String>> = Mutex::new(None);
-
-/// Records the current monitor and returns whether it replaced another one.
-/// While the topology settles Windows may briefly report no monitor; the last
-/// known one is kept so the final state decides.
-fn captured_monitor_changed(known: &mut Option<String>, current: Option<String>) -> bool {
-    let Some(current) = current else {
-        return false;
-    };
-    known
-        .replace(current.clone())
-        .is_some_and(|previous| previous != current)
-}
-
-/// Names the primary monitor by its adapter output and hardware path, neither
-/// of which depends on the resolution or refresh rate.
-fn primary_monitor_identity() -> Option<String> {
-    let text = |value: &[u16]| {
-        let length = value
-            .iter()
-            .position(|unit| *unit == 0)
-            .unwrap_or(value.len());
-        String::from_utf16_lossy(&value[..length])
-    };
-    // SAFETY: every structure is zero-initialized with its size set, and lives
-    // for the whole call that fills it.
-    unsafe {
-        let monitor = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
-        let mut info = MONITORINFOEXW::default();
-        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
-        if !GetMonitorInfoW(monitor, (&raw mut info).cast()).as_bool() {
-            return None;
-        }
-        let mut device = DISPLAY_DEVICEW {
-            cb: size_of::<DISPLAY_DEVICEW>() as u32,
-            ..Default::default()
-        };
-        if !EnumDisplayDevicesW(
-            PCWSTR(info.szDevice.as_ptr()),
-            0,
-            &mut device,
-            EDD_GET_DEVICE_INTERFACE_NAME,
-        )
-        .as_bool()
-        {
-            return None;
-        }
-        Some(format!(
-            "{} {}",
-            text(&info.szDevice),
-            text(&device.DeviceID)
-        ))
-    }
-}
 static TASKBAR_CREATED_MESSAGE: AtomicU32 = AtomicU32::new(0);
 
 pub struct TrayIcon {
@@ -403,7 +348,7 @@ fn run_tray_thread(ready: mpsc::Sender<Result<u32, String>>) {
             }
         };
 
-        *PRIMARY_MONITOR.lock() = primary_monitor_identity();
+        monitors::recorded_monitor_changed();
 
         TASKBAR_CREATED_MESSAGE.store(
             RegisterWindowMessageW(w!("TaskbarCreated")),
@@ -477,17 +422,15 @@ unsafe extern "system" fn tray_window_proc(
         }
     }
 
-    // Restarting capture interrupts the replay, so do it only for a different main
+    // Restarting capture interrupts the replay, so do it only for a different
     // monitor. Games change the resolution, and DBT_DEVNODES_CHANGED arrives for
     // any device, even headphones.
     let display_mode_changed = message == WM_DISPLAYCHANGE_VALUE;
     let devices_changed =
         message == WM_DEVICECHANGE_VALUE && wparam.0 == DBT_DEVNODES_CHANGED_VALUE;
     if display_mode_changed || devices_changed {
-        let monitor_changed =
-            captured_monitor_changed(&mut PRIMARY_MONITOR.lock(), primary_monitor_identity());
-        if monitor_changed {
-            tracing::info!(message, "The primary monitor changed");
+        if monitors::recorded_monitor_changed() {
+            tracing::info!(message, "The monitor to record changed");
             dispatch(TrayCommand::DisplayChanged);
         }
         return LRESULT(0);
@@ -752,32 +695,5 @@ mod tests {
         child.wait().unwrap();
         // `child` still holds the process handle here, so the id is not reused.
         assert!(!is_process_running(id));
-    }
-
-    #[test]
-    fn only_a_different_primary_monitor_restarts_capture() {
-        let monitor = |name: &str| Some(name.to_owned());
-        let mut known = None;
-        // First sighting, then the messages that plugging in headphones sends.
-        assert!(!captured_monitor_changed(&mut known, monitor("A")));
-        for _ in 0..14 {
-            assert!(!captured_monitor_changed(&mut known, monitor("A")));
-        }
-        assert!(captured_monitor_changed(&mut known, monitor("B")));
-        assert!(!captured_monitor_changed(&mut known, monitor("B")));
-        // A momentary absence is not a change by itself.
-        assert!(!captured_monitor_changed(&mut known, None));
-        assert!(!captured_monitor_changed(&mut known, monitor("B")));
-        assert!(!captured_monitor_changed(&mut known, None));
-        assert!(captured_monitor_changed(&mut known, monitor("A")));
-    }
-
-    #[test]
-    #[ignore = "needs an active monitor"]
-    fn primary_monitor_has_a_stable_identity() {
-        let first = primary_monitor_identity().unwrap();
-        println!("primary monitor: {first}");
-        assert!(first.contains("DISPLAY"));
-        assert_eq!(Some(first), primary_monitor_identity());
     }
 }
