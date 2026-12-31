@@ -143,13 +143,9 @@ impl Runtime {
         let state = Arc::clone(&self.save_state);
         let sender = self.save_sender.clone();
         let weak = self.ui.clone();
-        let listener = GlobalHotkeyListener::start(label, move |timestamp_100ns, pressed_at| {
+        GlobalHotkeyListener::start(label, move |timestamp_100ns, pressed_at| {
             replay_save::request_save(&state, &sender, &weak, timestamp_100ns, pressed_at);
-        })?;
-        if let Some(ui) = self.ui.upgrade() {
-            ui.set_settings_status("HOTKEY READY".into());
-        }
-        Ok(listener)
+        })
     }
 
     fn start_engine(&self, config: &AppConfig) -> Result<WindowsCaptureEngine, String> {

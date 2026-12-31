@@ -22,6 +22,7 @@ use crate::{
     capture::capture_options_changed,
     clip_folder,
     notification::{Notice, Notifier},
+    replay_save::publish_status,
     windows_shell,
 };
 
@@ -375,9 +376,14 @@ impl Settings {
             self.show_status("APPLY FAILED — RETRY");
             return;
         }
+        let status = if next.hotkey == previous.hotkey {
+            "SETTINGS SAVED"
+        } else {
+            "HOTKEY READY"
+        };
         *self.applied.lock() = next;
         self.show_pending_changes();
-        self.show_status("SETTINGS SAVED");
+        publish_status(&self.ui, status, true);
     }
 }
 
