@@ -433,6 +433,8 @@ pub struct ScreenDuplication {
     first_image: bool,
     /// Frame size of the whole session.
     size: (u32, u32),
+    /// The screen no longer fits in `size`, so the session must be replaced.
+    outgrown: bool,
     canvas: Canvas,
     overlay: PointerOverlay,
     pointer: Pointer,
@@ -510,6 +512,7 @@ impl ScreenDuplication {
             holds_frame: false,
             first_image: true,
             size,
+            outgrown: false,
             canvas,
             overlay,
             pointer: Pointer::default(),
@@ -552,6 +555,19 @@ impl ScreenDuplication {
             .as_mut()
             .map(GpuStepTimer::take)
             .unwrap_or_default()
+    }
+
+    /// The session ended because the screen changed to a higher resolution.
+    pub fn outgrown(&self) -> bool {
+        self.outgrown
+    }
+
+    /// Loses the screen, which comes back larger than the session.
+    #[cfg(test)]
+    pub fn outgrow_for_test(&mut self) {
+        self.size = (2, 2);
+        self.canvas.size = (2, 2);
+        self.lose_access("test");
     }
 
     /// Images Windows replaced before clipzy could read them.
@@ -801,6 +817,7 @@ impl ScreenDuplication {
             return Ok(());
         }
         if size.0 > self.size.0 || size.1 > self.size.1 {
+            self.outgrown = true;
             return Err(format!(
                 "The screen now has a higher resolution ({}x{})",
                 size.0, size.1

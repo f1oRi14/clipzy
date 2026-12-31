@@ -114,6 +114,8 @@ struct RollingBufferCapture {
     source_cadence: SourceCadenceStats,
     timestamp_smoother: SourceTimestampSmoother,
     frame_pacer: CaptureFramePacer,
+    /// The session ended because the screen changed to a higher resolution.
+    screen_outgrew_session: bool,
     paced_frames_accepted: u64,
     paced_frames_dropped: u64,
     last_status_at: Instant,
@@ -537,6 +539,7 @@ impl GraphicsCaptureApiHandler for RollingBufferCapture {
             source_cadence: SourceCadenceStats::default(),
             timestamp_smoother: SourceTimestampSmoother::default(),
             frame_pacer: CaptureFramePacer::default(),
+            screen_outgrew_session: false,
             paced_frames_accepted: 0,
             paced_frames_dropped: 0,
             last_status_at: Instant::now(),

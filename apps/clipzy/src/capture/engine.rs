@@ -383,11 +383,16 @@ fn start_screen_duplication(
             }
             let started = Instant::now();
             run_screen_duplication(&mut screen, &handler, &thread_halt).map_err(|error| {
-                let previous = DUPLICATION_FAILURES.load(Ordering::Relaxed);
-                DUPLICATION_FAILURES.store(
-                    duplication_failures_after(previous, started.elapsed()),
-                    Ordering::Relaxed,
-                );
+                // Games change the resolution all the time: that is not a failure.
+                if screen.outgrown() {
+                    handler.lock().screen_outgrew_session = true;
+                } else {
+                    let previous = DUPLICATION_FAILURES.load(Ordering::Relaxed);
+                    DUPLICATION_FAILURES.store(
+                        duplication_failures_after(previous, started.elapsed()),
+                        Ordering::Relaxed,
+                    );
+                }
                 ScreenCaptureError::FrameHandlerError(error)
             })
         })
@@ -404,6 +409,10 @@ fn run_screen_duplication(
     halt: &AtomicBool,
 ) -> Result<(), String> {
     while !halt.load(Ordering::Relaxed) {
+        #[cfg(test)]
+        if tests::OUTGROW_SCREEN.swap(false, Ordering::Relaxed) {
+            screen.outgrow_for_test();
+        }
         let Some(timestamp_100ns) = screen.next_frame()? else {
             continue;
         };
@@ -522,6 +531,15 @@ impl Supervisor {
                         Err(error) => error.to_string(),
                     };
                     store_last_images(&capture);
+                    if capture.lock().screen_outgrew_session {
+                        tracing::info!(reason, "Restarting capture");
+                        self.report_interruption();
+                        if !self.wait_for_changes_to_settle() {
+                            return;
+                        }
+                        attempt = 0;
+                        continue;
+                    }
                     if started_at.elapsed() >= CAPTURE_STABLE_SESSION_RESET {
                         attempt = 0;
                     }
@@ -655,6 +673,9 @@ mod tests {
     use super::*;
     use crate::capture::GPU_SURFACE_ROUTE_OVERRIDE_ENV;
     use clipzy_core::AppConfig;
+
+    /// Makes the next image of Desktop Duplication arrive in a larger size.
+    pub(super) static OUTGROW_SCREEN: AtomicBool = AtomicBool::new(false);
 
     #[test]
     fn duplication_is_used_only_where_the_border_cannot_be_hidden() {
@@ -841,5 +862,56 @@ mod tests {
             assert_eq!(report.duration_ms, 6_900);
             assert!(report.max_visible_frame_gap_100ns < 15_000_000);
         }
+    }
+
+    /// Some games change the resolution several times while they open.
+    /// `cargo test -p clipzy higher_resolution -- --ignored --nocapture --test-threads=1`
+    #[test]
+    #[ignore = "needs an active monitor and an H.264 encoder"]
+    fn changes_to_a_higher_resolution_never_bring_the_border_back() {
+        // SAFETY: balanced only by the end of the process.
+        let _ = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }.unwrap();
+        // SAFETY: this test runs alone and changes the variable before the
+        // engine creates its threads.
+        unsafe { std::env::remove_var(CAPTURE_METHOD_ENV) };
+        crate::capture::set_yellow_border_fix(true);
+        DUPLICATION_FAILURES.store(0, Ordering::Relaxed);
+        let options = CaptureOptions::from_config(&AppConfig::default());
+        let engine =
+            WindowsCaptureEngine::start(|_| {}, options, &ChosenDevices::default()).unwrap();
+        let shared = engine.shared_buffer();
+        let changes = DUPLICATION_FAILURE_LIMIT + 2;
+        for change in 1..=changes {
+            std::thread::sleep(Duration::from_millis(1_500));
+            OUTGROW_SCREEN.store(true, Ordering::Relaxed);
+            // Only Desktop Duplication takes the change.
+            let started = Instant::now();
+            while OUTGROW_SCREEN.load(Ordering::Relaxed) {
+                assert!(
+                    started.elapsed() < Duration::from_secs(5),
+                    "change {change}"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(3_000));
+
+        assert_eq!(DUPLICATION_FAILURES.load(Ordering::Relaxed), 0);
+        let buffer = shared.lock();
+        assert_eq!(buffer.timeline_generation(), 0);
+        let clip = buffer
+            .snapshot_range(1_000, buffer.latest_end_ms().unwrap())
+            .unwrap();
+        drop(buffer);
+        drop(engine);
+        crate::capture::set_yellow_border_fix(false);
+        let [first, last] =
+            [clip.segments.first(), clip.segments.last()].map(|segment| segment.unwrap().recording);
+        assert_eq!(last, first + changes);
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("clip.mp4");
+        let report = crate::remux::remux_snapshot(&clip, None, None, &path, 100, 100).unwrap();
+        println!("RESULT {report:?}");
+        assert!(report.max_visible_frame_gap_100ns < 15_000_000);
     }
 }
