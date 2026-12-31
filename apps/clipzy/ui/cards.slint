@@ -138,56 +138,69 @@ export component AlertCard inherits Card {
     callback show-toggled(bool);
     callback volume-released(float);
     callback test();
-    card-width: 320px;
-    card-height: 226px;
+    card-width: 380px;
+    card-height: 322px;
+    property <length> side: 28px;
+    property <length> inside: root.card-width - 2 * root.side;
 
-    Title { text: "Clip alert"; }
+    Title { y: 26px; text: "Clip alert"; }
     MenuRow {
-        x: 14px;
-        y: 68px;
-        width: root.card-width - 28px;
-        text: "SHOW IT";
+        // Its text and its switch line up with everything else.
+        x: root.side - 12px;
+        y: 84px;
+        width: root.inside + 24px;
+        text: "SHOW ON SCREEN";
         has-switch: true;
         checked: root.show;
         clicked => { root.show-toggled(!root.show); }
     }
+    Rectangle {
+        x: root.side;
+        y: 140px;
+        width: root.inside;
+        height: 1px;
+        background: Theme.raised;
+    }
     Label {
-        x: 26px;
-        y: 112px;
-        width: 60px;
-        height: 24px;
+        x: root.side;
+        y: 160px;
+        width: self.preferred-width;
+        height: 20px;
         text: "SOUND";
         centered: false;
     }
+    Label {
+        x: root.card-width - root.side - self.width;
+        y: 160px;
+        width: self.preferred-width;
+        height: 20px;
+        text: root.volume > 0 ? root.volume.to-fixed(0) + "%" : "OFF";
+        tint: root.volume > 0 ? Theme.text : Theme.faint;
+    }
     Slider {
-        x: 88px;
-        y: 112px;
-        width: root.card-width - 164px;
+        x: root.side;
+        y: 190px;
+        width: root.inside;
+        // Quiet sounds need every value.
+        snap: 2px;
         part: root.volume / 100;
         move(part) => { root.volume = round(part * 100); }
         released => { root.volume-released(root.volume); }
     }
-    Label {
-        x: root.card-width - 68px;
-        y: 112px;
-        width: 48px;
-        height: 24px;
-        text: root.volume > 0 ? root.volume.to-fixed(0) + "%" : "OFF";
-        tint: root.volume > 0 ? Theme.text : Theme.faint;
-    }
     HorizontalLayout {
-        x: 20px;
-        y: root.card-height - 56px;
-        width: root.card-width - 40px;
-        height: 36px;
-        spacing: 10px;
+        x: root.side;
+        y: root.card-height - 68px;
+        width: root.inside;
+        height: 40px;
+        spacing: 12px;
         Button {
-            width: 135px;
+            width: 156px;
+            height: 40px;
             text: "TEST";
             enabled: root.show || root.volume > 0;
             clicked => { root.test(); }
         }
-        Button { width: 135px; text: "CLOSE"; clicked => { root.close(); } }
+        Button { width: 156px; height: 40px; text: "DONE"; strong: true; clicked => { root.close(); } }
     }
 }
 

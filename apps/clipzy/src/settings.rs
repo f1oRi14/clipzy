@@ -146,7 +146,7 @@ impl Settings {
         ui.on_apply_settings(move || settings.apply(&apply_to_runtime));
     }
 
-    /// Every change shows or plays it, to know how it is.
+    /// The changes are silent. TEST shows and plays the result.
     pub fn connect_notifications(&self, notifier: Notifier) {
         let Some(ui) = self.ui.upgrade() else { return };
         let settings = self.clone();

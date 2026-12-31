@@ -161,14 +161,10 @@ impl Notifier {
 
     pub(crate) fn set_visible(&self, visible: bool) {
         self.visible.store(visible, Ordering::Relaxed);
-        if visible {
-            self.show(Notice::Example);
-        }
     }
 
     pub(crate) fn set_volume(&self, volume: u8) {
         self.volume.store(volume, Ordering::Relaxed);
-        play(Notice::Example.sound(), volume);
     }
 
     fn show(&self, notice: Notice) {

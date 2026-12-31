@@ -3,7 +3,7 @@ import "../../../assets/fonts/InterDisplay-SemiBold.otf";
 import "../../../assets/fonts/Prompt-Bold.ttf";
 import { Palette } from "std-widgets.slint";
 import { AboutCard, AlertCard, ReportCard, UpdateCard } from "cards.slint";
-import { Button, Choice, Hint, Icon, IconButton, Icons, Label, MenuRow, Panel, Slider, Theme, Tip, Wordmark } from "parts.slint";
+import { Button, Choice, Hint, Icon, IconButton, Icons, Label, MenuLine, MenuRow, Panel, Slider, Theme, Tip, Wordmark } from "parts.slint";
 
 // The list of audio devices that is open.
 export enum AudioMenu { closed, pc-audio, microphone }
@@ -452,11 +452,10 @@ export component AppWindow inherits Window {
     if root.menu_open: Panel {
         x: root.width - self.width - 14px;
         y: 56px;
-        width: 244px;
+        width: 256px;
         height: rows.preferred-height;
         rows := VerticalLayout {
-            padding: 6px;
-            spacing: 2px;
+            padding: 8px;
             MenuRow {
                 text: "OPEN CLIPS FOLDER";
                 clicked => {
@@ -464,6 +463,14 @@ export component AppWindow inherits Window {
                     root.open_clips_folder();
                 }
             }
+            MenuRow {
+                text: "CLIP ALERT";
+                clicked => {
+                    root.menu_open = false;
+                    root.alert_open = true;
+                }
+            }
+            MenuLine { }
             // While Windows denies borderless capture, its settings come first.
             if root.capture_border_blocked && !root.yellow_border_fix: MenuRow {
                 text: "REMOVE CAPTURE BORDER";
@@ -479,13 +486,6 @@ export component AppWindow inherits Window {
                 clicked => { root.yellow_border_fix_toggled(!root.yellow_border_fix); }
             }
             MenuRow {
-                text: "CLIP ALERT";
-                clicked => {
-                    root.menu_open = false;
-                    root.alert_open = true;
-                }
-            }
-            MenuRow {
                 text: "START WITH WINDOWS";
                 has-switch: true;
                 checked: root.start_with_windows;
@@ -497,6 +497,7 @@ export component AppWindow inherits Window {
                 checked: root.close_to_tray;
                 clicked => { root.close_to_tray_toggled(!root.close_to_tray); }
             }
+            MenuLine { }
             MenuRow {
                 text: "REPORT A PROBLEM";
                 clicked => {

@@ -187,6 +187,8 @@ export component Choice inherits Rectangle {
 export component Slider inherits Rectangle {
     in property <float> part;
     in property <string> tip;
+    // This close to an end is the end, also when the hand stops early.
+    in property <length> snap: 14px;
     callback move(float);
     callback released();
     height: 24px;
@@ -223,10 +225,9 @@ export component Slider inherits Rectangle {
         property <length> grab;
         function go() {
             let middle = self.mouse-x - self.grab;
-            // Close to an end is the end, also when the hand stops early.
-            if (middle <= handle.width) {
+            if (middle <= handle.width / 2 + root.snap / 2) {
                 root.move(0);
-            } else if (middle >= self.width - handle.width) {
+            } else if (middle >= self.width - handle.width / 2 - root.snap / 2) {
                 root.move(1);
             } else {
                 root.move((middle - handle.width / 2) / root.room);
@@ -260,7 +261,7 @@ export component MenuRow inherits Rectangle {
     in property <bool> has-switch: false;
     in property <bool> checked;
     callback clicked();
-    height: 36px;
+    height: 40px;
     border-radius: 9px;
     background: touch.has-hover ? Theme.raised : transparent;
     accessible-role: button;
@@ -291,6 +292,17 @@ export component MenuRow inherits Rectangle {
         }
     }
     touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Separates the groups of a menu.
+export component MenuLine inherits Rectangle {
+    height: 17px;
+    Rectangle {
+        x: 12px;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Theme.raised;
+    }
 }
 
 export component Panel inherits Rectangle {
