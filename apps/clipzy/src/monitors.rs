@@ -30,6 +30,17 @@ pub struct Area {
     pub bottom: i32,
 }
 
+impl From<RECT> for Area {
+    fn from(area: RECT) -> Self {
+        Self {
+            left: area.left,
+            top: area.top,
+            right: area.right,
+            bottom: area.bottom,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Monitor {
     handle: usize,
@@ -39,6 +50,8 @@ pub struct Monitor {
     output: String,
     /// In real pixels, whatever the scale of Windows.
     pub area: Area,
+    /// What the taskbar leaves free.
+    pub free: Area,
     pub is_main: bool,
 }
 
@@ -97,17 +110,12 @@ fn describe(handle: HMONITOR) -> Option<Monitor> {
             return None;
         }
     }
-    let area = info.monitorInfo.rcMonitor;
     Some(Monitor {
         handle: handle.0 as usize,
         id: text(&device.DeviceID),
         output: text(&info.szDevice),
-        area: Area {
-            left: area.left,
-            top: area.top,
-            right: area.right,
-            bottom: area.bottom,
-        },
+        area: info.monitorInfo.rcMonitor.into(),
+        free: info.monitorInfo.rcWork.into(),
         is_main: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
     })
 }
@@ -189,16 +197,18 @@ mod tests {
     use super::*;
 
     fn monitor(id: &str, is_main: bool) -> Monitor {
+        let area = Area {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
         Monitor {
             handle: 0,
             id: id.to_owned(),
             output: String::new(),
-            area: Area {
-                left: 0,
-                top: 0,
-                right: 1920,
-                bottom: 1080,
-            },
+            area,
+            free: area,
             is_main,
         }
     }

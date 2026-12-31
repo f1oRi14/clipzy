@@ -43,7 +43,10 @@ use windows::{
     core::{Error, PCWSTR, Result, w},
 };
 
-use crate::monitors::{self, Area};
+use crate::{
+    monitors::{self, Area},
+    windows_shell::something_fills_the_screen,
+};
 
 mod picture;
 
@@ -57,13 +60,10 @@ const GOOD: Rgb = 0x004A_DE80;
 const WARNING: Rgb = 0x00D3_AD72;
 const BAD: Rgb = 0x00E5_706F;
 
-/// From the edges of the monitor to the panel. The top one leaves free the buttons
-/// of a maximized window, and the bottom one the taskbar.
-const SIDE: f32 = MARGIN;
-const TOP: f32 = 44.0;
-const BOTTOM: f32 = 72.0;
+/// From the edges of the screen to the panel.
+const GAP: f32 = 10.0;
 /// How far it travels while it appears.
-const TRAVEL: f32 = 18.0;
+const TRAVEL: f32 = 14.0;
 
 const APPEAR: Duration = Duration::from_millis(260);
 const LIGHT_FROM: Duration = Duration::from_millis(160);
@@ -262,7 +262,7 @@ fn show_notice(
                 picture.draw(look.light)?;
             }
             let corner = screen.corner(place, picture.size(), look.away);
-            picture.show(window.0, corner, look.opacity)?;
+            picture.show(window.0, corner, &screen.area, look.opacity)?;
             if drawn.is_none() {
                 window.appear();
             }
@@ -313,6 +313,8 @@ impl Look {
 /// The monitor that shows the notification.
 struct Screen {
     area: Area,
+    /// Where the notification fits: over the taskbar only if a game covers it.
+    free: Area,
     scale: f32,
 }
 
@@ -339,8 +341,10 @@ impl Screen {
         let (mut dpi, mut dpi_y) = (96, 96);
         // SAFETY: the pointers live until the call returns.
         unsafe { GetDpiForMonitor(monitor.handle(), MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y)? };
+        let is_full = !is_free(&monitor) && something_fills_the_screen();
         Ok(Self {
             area: monitor.area,
+            free: if is_full { monitor.area } else { monitor.free },
             scale: dpi as f32 / 96.0,
         })
     }
@@ -350,15 +354,17 @@ impl Screen {
     fn corner(&self, place: NotificationPlace, picture: SIZE, away: f32) -> POINT {
         use NotificationPlace::{Bottom, BottomLeft, BottomRight, Top, TopLeft, TopRight};
         let pixels = |length: f32| (length * self.scale).round() as i32;
-        let area = &self.area;
+        let area = &self.free;
+        // The panel goes this far from the edge, and its shadow beyond it.
+        let edge = pixels(GAP - MARGIN);
         let travel = pixels(TRAVEL * away);
         let x = match place {
-            TopLeft | BottomLeft => area.left + pixels(SIDE - MARGIN) - travel,
+            TopLeft | BottomLeft => area.left + edge - travel,
             Top | Bottom => (area.left + area.right - picture.cx) / 2,
-            TopRight | BottomRight => area.right - picture.cx - pixels(SIDE - MARGIN) + travel,
+            TopRight | BottomRight => area.right - picture.cx - edge + travel,
         };
-        let top = area.top + pixels(TOP - MARGIN);
-        let bottom = area.bottom - picture.cy - pixels(BOTTOM - MARGIN);
+        let top = area.top + edge;
+        let bottom = area.bottom - picture.cy - edge;
         let y = match place {
             TopLeft | TopRight => top,
             Top => top - travel,
@@ -508,7 +514,7 @@ mod tests {
                 picture.draw(0.0).unwrap();
                 picture.draw(1.0).unwrap();
                 let size = picture.size();
-                assert!(size.cx as f32 > 200.0 * scale && size.cy as f32 > 90.0 * scale);
+                assert!(size.cx as f32 > 180.0 * scale && size.cy as f32 > 80.0 * scale);
             }
         }
     }
@@ -516,24 +522,29 @@ mod tests {
     #[test]
     fn it_goes_to_the_chosen_place() {
         use NotificationPlace::{Bottom, BottomLeft, BottomRight, Top, TopLeft, TopRight};
-        // A monitor to the left of the main one.
+        // A monitor to the left of the main one, with a taskbar.
+        let area = Area {
+            left: -1920,
+            top: 0,
+            right: 0,
+            bottom: 1080,
+        };
         let screen = Screen {
-            area: Area {
-                left: -1920,
-                top: 0,
-                right: 0,
-                bottom: 1080,
+            area,
+            free: Area {
+                bottom: 1032,
+                ..area
             },
             scale: 1.0,
         };
         let size = SIZE { cx: 260, cy: 100 };
         for (place, still, arriving) in [
-            (TopLeft, (-1920, 20), (-1938, 20)),
-            (Top, (-1090, 20), (-1090, 2)),
-            (TopRight, (-260, 20), (-242, 20)),
-            (BottomLeft, (-1920, 932), (-1938, 932)),
-            (Bottom, (-1090, 932), (-1090, 950)),
-            (BottomRight, (-260, 932), (-242, 932)),
+            (TopLeft, (-1934, -14), (-1948, -14)),
+            (Top, (-1090, -14), (-1090, -28)),
+            (TopRight, (-246, -14), (-232, -14)),
+            (BottomLeft, (-1934, 946), (-1948, 946)),
+            (Bottom, (-1090, 946), (-1090, 960)),
+            (BottomRight, (-246, 946), (-232, 946)),
         ] {
             for (away, expected) in [(0.0, still), (1.0, arriving)] {
                 let corner = screen.corner(place, size, away);
@@ -553,5 +564,34 @@ mod tests {
 
         assert!(Look::at(LEAVE_AT + LEAVE / 2).moving);
         assert!(Look::at(LEAVE_AT + LEAVE).gone);
+    }
+
+    /// `cargo test -p clipzy six_places -- --ignored --test-threads=1`
+    #[test]
+    #[ignore = "shows notifications on the screen"]
+    fn it_shows_in_the_six_places_of_the_screen() {
+        use windows::Win32::{
+            Foundation::RECT,
+            UI::WindowsAndMessaging::{FindWindowW, GetWindowRect},
+        };
+        // SAFETY: it only changes this thread.
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let screen = monitors::recorded().unwrap().area;
+        let notifier = Notifier::start(true, NotificationPlace::TopRight, 0);
+        for place in NotificationPlace::ALL {
+            notifier.set_place(place);
+            notifier.notify(Notice::Example);
+            thread::sleep(Duration::from_millis(900));
+            let mut area = RECT::default();
+            // SAFETY: the area outlives the call.
+            unsafe {
+                let window = FindWindowW(CLASS_NAME, None).unwrap();
+                GetWindowRect(window, &mut area).unwrap();
+            }
+            println!("{place:?} {area:?}");
+            // Not even the shadow goes to the next monitor.
+            assert!(area.left >= screen.left && area.right <= screen.right);
+            assert!(area.top >= screen.top && area.bottom <= screen.bottom);
+        }
     }
 }

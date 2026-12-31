@@ -36,20 +36,22 @@ use windows::{
 };
 use windows_numerics::Vector2;
 
+use crate::monitors::Area;
+
 const NAME_FONT: &[u8] = include_bytes!("../../../../assets/fonts/Prompt-Bold.ttf");
 const TEXT_FONT: &[u8] = include_bytes!("../../../../assets/fonts/InterDisplay-SemiBold.otf");
 
 /// Empty room around the panel, for its shadow. Like every other size here, in
 /// units of 1/96 of an inch.
 pub(super) const MARGIN: f32 = 24.0;
-const HEIGHT: f32 = 46.0;
-const CORNER: f32 = 13.0;
-const PADDING: f32 = 18.0;
-const NAME_SIZE: f32 = 21.0;
-const TEXT_SIZE: f32 = 12.0;
-const DOT_RADIUS: f32 = 2.6;
-const GLOW_RADIUS: f32 = 17.0;
-const DETAIL_GAP: f32 = 8.0;
+const HEIGHT: f32 = 38.0;
+const CORNER: f32 = 11.0;
+const PADDING: f32 = 14.0;
+const NAME_SIZE: f32 = 17.5;
+const TEXT_SIZE: f32 = 11.0;
+const DOT_RADIUS: f32 = 2.2;
+const GLOW_RADIUS: f32 = 14.0;
+const DETAIL_GAP: f32 = 7.0;
 
 pub(super) type Rgb = u32;
 const PANEL: Rgb = 0x0014_1416;
@@ -200,9 +202,9 @@ impl Picture {
             let middle = MARGIN + HEIGHT / 2.0;
             let line = D2D_RECT_F {
                 left: MARGIN + places.line,
-                top: middle - 8.0,
+                top: middle - 7.0,
                 right: MARGIN + places.line + 1.0,
-                bottom: middle + 8.0,
+                bottom: middle + 7.0,
             };
             target.FillRectangle(&line, &self.brush(color(LINE, 1.0))?);
 
@@ -265,8 +267,21 @@ impl Picture {
         }
     }
 
-    /// Puts the picture in a layered window. `opacity` goes from 0 to 1.
-    pub(super) fn show(&self, window: HWND, at: POINT, opacity: f32) -> Result<()> {
+    /// Puts the picture in a layered window, without the part that does not fit in
+    /// `screen`: the shadow would show on the next monitor. `opacity` goes from 0 to 1.
+    pub(super) fn show(&self, window: HWND, at: POINT, screen: &Area, opacity: f32) -> Result<()> {
+        let from = POINT {
+            x: (screen.left - at.x).max(0),
+            y: (screen.top - at.y).max(0),
+        };
+        let size = SIZE {
+            cx: self.size.cx.min(screen.right - at.x) - from.x,
+            cy: self.size.cy.min(screen.bottom - at.y) - from.y,
+        };
+        let at = POINT {
+            x: at.x + from.x,
+            y: at.y + from.y,
+        };
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             SourceConstantAlpha: (opacity * 255.0).round() as u8,
@@ -279,9 +294,9 @@ impl Picture {
                 window,
                 None,
                 Some(&at),
-                Some(&self.size),
+                Some(&size),
                 Some(self.canvas.dc),
-                Some(&POINT::default()),
+                Some(&from),
                 COLORREF::default(),
                 Some(&blend),
                 ULW_ALPHA,
@@ -305,14 +320,14 @@ impl Places {
     fn new(name: &Line) -> Self {
         let middle = MARGIN + HEIGHT / 2.0;
         let dot = PADDING + name.width + 1.0 + DOT_RADIUS;
-        let line = dot + DOT_RADIUS + 14.0;
+        let line = dot + DOT_RADIUS + 11.0;
         Self {
             name: PADDING,
             dot,
             line,
-            text: line + 15.0,
-            name_baseline: middle + 5.5,
-            text_baseline: middle + 4.5,
+            text: line + 12.0,
+            name_baseline: middle + 4.6,
+            text_baseline: middle + 4.1,
         }
     }
 }
