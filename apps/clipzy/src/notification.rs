@@ -9,7 +9,7 @@
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
     thread,
@@ -23,7 +23,7 @@ use windows::{
             EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTOPRIMARY,
             MONITORINFO, MonitorFromWindow,
         },
-        Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT},
+        Media::Audio::{PlaySoundW, SND_MEMORY, SND_NODEFAULT, SND_SYNC},
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             HiDpi::{
@@ -79,7 +79,7 @@ pub(crate) enum Notice {
     SavedToDesktop,
     DiskFull,
     Failed,
-    /// Shows how the notifications look when they are turned on.
+    /// Shows how the notifications are.
     Example,
 }
 
@@ -90,7 +90,7 @@ impl Notice {
             Self::SavedToDesktop => "SAVED TO DESKTOP",
             Self::DiskFull => "DISK FULL",
             Self::Failed => "SAVE FAILED",
-            Self::Example => "NOTIFICATIONS ON",
+            Self::Example => "LOOKS LIKE THIS",
         }
     }
 
@@ -132,11 +132,12 @@ fn length_text(duration_ms: u64) -> String {
 pub(crate) struct Notifier {
     sender: Sender<Notice>,
     visible: Arc<AtomicBool>,
-    audible: Arc<AtomicBool>,
+    /// From 0 to 100. Nothing plays at 0.
+    volume: Arc<AtomicU8>,
 }
 
 impl Notifier {
-    pub(crate) fn start(visible: bool, audible: bool) -> Self {
+    pub(crate) fn start(visible: bool, volume: u8) -> Self {
         let (sender, receiver) = mpsc::channel();
         let worker = thread::Builder::new()
             .name("clipzy-notification".to_owned())
@@ -147,14 +148,12 @@ impl Notifier {
         Self {
             sender,
             visible: Arc::new(visible.into()),
-            audible: Arc::new(audible.into()),
+            volume: Arc::new(volume.into()),
         }
     }
 
     pub(crate) fn notify(&self, notice: Notice) {
-        if self.audible.load(Ordering::Relaxed) {
-            play(notice.sound());
-        }
+        play(notice.sound(), self.volume.load(Ordering::Relaxed));
         if self.visible.load(Ordering::Relaxed) {
             self.show(notice);
         }
@@ -167,11 +166,9 @@ impl Notifier {
         }
     }
 
-    pub(crate) fn set_audible(&self, audible: bool) {
-        self.audible.store(audible, Ordering::Relaxed);
-        if audible {
-            play(Notice::Example.sound());
-        }
+    pub(crate) fn set_volume(&self, volume: u8) {
+        self.volume.store(volume, Ordering::Relaxed);
+        play(Notice::Example.sound(), volume);
     }
 
     fn show(&self, notice: Notice) {
@@ -180,14 +177,40 @@ impl Notifier {
     }
 }
 
-fn play(sound: &'static [u8]) {
-    // With SND_MEMORY, the name is the address of the sound.
-    let name = PCWSTR(sound.as_ptr().cast());
-    // SAFETY: the sound is part of the program, so it outlives the playback.
-    let played = unsafe { PlaySoundW(name, None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT) };
-    if !played.as_bool() {
-        tracing::warn!("Windows could not play the sound of the notification");
+/// Does not wait for the sound to end.
+fn play(sound: &'static [u8], volume: u8) {
+    if volume == 0 {
+        return;
     }
+    let playing = thread::Builder::new()
+        .name("clipzy-sound".to_owned())
+        .spawn(move || {
+            let sound = at_volume(sound, volume);
+            // With SND_MEMORY, the name is the address of the sound.
+            let name = PCWSTR(sound.as_ptr().cast());
+            // SAFETY: SND_SYNC returns after the last use of the sound.
+            let played = unsafe { PlaySoundW(name, None, SND_MEMORY | SND_SYNC | SND_NODEFAULT) };
+            if !played.as_bool() {
+                tracing::warn!("Windows could not play the sound of the notification");
+            }
+        });
+    if let Err(error) = playing {
+        tracing::warn!(%error, "Could not play the sound of the notification");
+    }
+}
+
+/// The ear notices a change more in quiet sounds than in loud ones, so the volume is
+/// squared to make every part of the slider useful.
+fn at_volume(sound: &[u8], volume: u8) -> Vec<u8> {
+    const HEADER: usize = 44;
+    let gain = (f32::from(volume) / 100.0).powi(2);
+    let (header, samples) = sound.split_at(HEADER);
+    let mut changed = header.to_vec();
+    changed.extend(samples.as_chunks().0.iter().flat_map(|sample| {
+        let sample = i16::from_le_bytes(*sample);
+        ((f32::from(sample) * gain).round() as i16).to_le_bytes()
+    }));
+    changed
 }
 
 fn show_notices(receiver: &Receiver<Notice>) {
@@ -446,6 +469,23 @@ mod tests {
             (120_000, "2 MIN"),
         ] {
             assert_eq!(length_text(duration_ms), expected);
+        }
+    }
+
+    #[test]
+    fn the_volume_changes_only_the_samples() {
+        let peak = |sound: &[u8]| {
+            let samples = sound[44..].as_chunks().0.iter();
+            let samples = samples.map(|sample| i16::from_le_bytes(*sample));
+            samples.map(i16::unsigned_abs).max().unwrap()
+        };
+        for sound in [SAVED_SOUND, FAILED_SOUND] {
+            assert_eq!(&sound[36..40], b"data");
+            assert_eq!(at_volume(sound, 100), sound);
+            let half = at_volume(sound, 50);
+            assert_eq!(half[..44], sound[..44]);
+            assert_eq!(half.len(), sound.len());
+            assert!(peak(&half).abs_diff(peak(sound) / 4) <= 1);
         }
     }
 

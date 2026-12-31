@@ -132,10 +132,13 @@ pub struct AppConfig {
     /// Reads the screen in a way that never draws a border. For PCs where Windows
     /// draws it even though clipzy may hide it.
     pub yellow_border_fix: bool,
-    /// What happens when a clip is saved. Any combination is valid, also none.
+    /// Tells on the screen that a clip was saved.
     pub clip_notification: bool,
-    /// Off by default, because the next clip records it.
-    pub clip_sound: bool,
+    /// Volume of the sound of a saved clip (0-100 percent). Silent by default,
+    /// because the next clip records it.
+    pub clip_sound_percent: u8,
+    /// The last version that opened the window to offer itself. Each one does it once.
+    pub offered_version: Option<String>,
 }
 
 impl Default for AppConfig {
@@ -158,7 +161,8 @@ impl Default for AppConfig {
             close_to_tray: true,
             yellow_border_fix: false,
             clip_notification: true,
-            clip_sound: false,
+            clip_sound_percent: 0,
+            offered_version: None,
         }
     }
 }
@@ -183,7 +187,12 @@ impl AppConfig {
         {
             return Err(ConfigError::InvalidAudioDevice);
         }
-        if self.system_audio_volume_percent > 100 || self.microphone_volume_percent > 100 {
+        let volumes = [
+            self.system_audio_volume_percent,
+            self.microphone_volume_percent,
+            self.clip_sound_percent,
+        ];
+        if volumes.iter().any(|percent| *percent > 100) {
             return Err(ConfigError::InvalidVolumePercent);
         }
 
@@ -531,7 +540,7 @@ mod tests {
         assert!(config.close_to_tray);
         assert!(!config.yellow_border_fix);
         assert!(config.clip_notification);
-        assert!(!config.clip_sound);
+        assert_eq!(config.clip_sound_percent, 0);
         assert_eq!(config.system_audio_device_id, None);
     }
 

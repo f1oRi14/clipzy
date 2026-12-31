@@ -2,7 +2,7 @@ import "../../../assets/fonts/InterDisplay-Medium.otf";
 import "../../../assets/fonts/InterDisplay-SemiBold.otf";
 import "../../../assets/fonts/Prompt-Bold.ttf";
 import { Palette } from "std-widgets.slint";
-import { AboutCard, ReportCard, UpdateCard } from "cards.slint";
+import { AboutCard, AlertCard, ReportCard, UpdateCard } from "cards.slint";
 import { Button, Choice, Hint, Icon, IconButton, Icons, Label, MenuRow, Panel, Slider, Theme, Tip, Wordmark } from "parts.slint";
 
 // The list of audio devices that is open.
@@ -259,7 +259,9 @@ export component AppWindow inherits Window {
     in-out property <bool> start_with_windows: false;
     in-out property <bool> close_to_tray: true;
     in-out property <bool> clip_notification: true;
-    in-out property <bool> clip_sound: false;
+    // Volume of the sound of a saved clip.
+    in-out property <float> clip_sound: 0;
+    in-out property <bool> alert_open: false;
     in property <bool> capture_border_blocked: false;
     // Windows 10 never shows the border, so it needs no option.
     in property <bool> capture_border_options: false;
@@ -291,11 +293,13 @@ export component AppWindow inherits Window {
     callback start_with_windows_toggled(bool);
     callback close_to_tray_toggled(bool);
     callback clip_notification_toggled(bool);
-    callback clip_sound_toggled(bool);
+    callback clip_sound_released(float);
+    callback clip_alert_tested();
     callback yellow_border_fix_toggled(bool);
     callback audio_menu_requested(AudioMenu);
     callback audio_device_selected(AudioMenu, int);
     callback install_update();
+    callback update_postponed();
     callback open_download_page();
     callback report_requested();
     callback open_report_page();
@@ -475,16 +479,11 @@ export component AppWindow inherits Window {
                 clicked => { root.yellow_border_fix_toggled(!root.yellow_border_fix); }
             }
             MenuRow {
-                text: "CLIP NOTIFICATION";
-                has-switch: true;
-                checked: root.clip_notification;
-                clicked => { root.clip_notification_toggled(!root.clip_notification); }
-            }
-            MenuRow {
-                text: "CLIP SOUND";
-                has-switch: true;
-                checked: root.clip_sound;
-                clicked => { root.clip_sound_toggled(!root.clip_sound); }
+                text: "CLIP ALERT";
+                clicked => {
+                    root.menu_open = false;
+                    root.alert_open = true;
+                }
             }
             MenuRow {
                 text: "START WITH WINDOWS";
@@ -570,9 +569,17 @@ export component AppWindow inherits Window {
         news: root.update_news;
         progress: root.update_progress;
         failed: root.update_failed;
-        close => { if (root.update_progress < 0) { root.update_open = false; } }
+        close => { if (root.update_progress < 0) { root.update_postponed(); } }
         install => { root.install_update(); }
         open-page => { root.open_download_page(); }
+    }
+    if root.alert_open: AlertCard {
+        show: root.clip_notification;
+        volume <=> root.clip_sound;
+        show-toggled(show) => { root.clip_notification_toggled(show); }
+        volume-released(volume) => { root.clip_sound_released(volume); }
+        test => { root.clip_alert_tested(); }
+        close => { root.alert_open = false; }
     }
     if root.report_open: ReportCard {
         report: root.report_text;

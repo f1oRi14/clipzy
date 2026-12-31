@@ -21,7 +21,7 @@ use crate::{
     audio_devices::{self, AudioDevice, AudioSource, DeviceList},
     capture::capture_options_changed,
     clip_folder,
-    notification::Notifier,
+    notification::{Notice, Notifier},
     windows_shell,
 };
 
@@ -65,7 +65,7 @@ impl Settings {
         ui.set_close_to_tray(config.close_to_tray);
         ui.set_yellow_border_fix(config.yellow_border_fix);
         ui.set_clip_notification(config.clip_notification);
-        ui.set_clip_sound(config.clip_sound);
+        ui.set_clip_sound(f32::from(config.clip_sound_percent));
         ui.set_pending_changes(false);
         ui.set_settings_status("SETTINGS UP TO DATE".into());
         Self {
@@ -146,7 +146,7 @@ impl Settings {
         ui.on_apply_settings(move || settings.apply(&apply_to_runtime));
     }
 
-    /// Turning one on shows or plays it, to know how it is.
+    /// Every change shows or plays it, to know how it is.
     pub fn connect_notifications(&self, notifier: Notifier) {
         let Some(ui) = self.ui.upgrade() else { return };
         let settings = self.clone();
@@ -159,11 +159,16 @@ impl Settings {
             }
         });
         let settings = self.clone();
-        ui.on_clip_sound_toggled(move |enabled| {
-            settings.save_now(|config| config.clip_sound = enabled);
-            settings.with_ui(|ui| ui.set_clip_sound(enabled));
-            notifier.set_audible(enabled);
+        ui.on_clip_sound_released({
+            let notifier = notifier.clone();
+            move |value| {
+                let percent = volume_percent(value);
+                settings.save_now(|config| config.clip_sound_percent = percent);
+                settings.with_ui(|ui| ui.set_clip_sound(f32::from(percent)));
+                notifier.set_volume(percent);
+            }
         });
+        ui.on_clip_alert_tested(move || notifier.notify(Notice::Example));
     }
 
     /// Updates the warning next to the clips folder. A disconnected network
@@ -235,6 +240,15 @@ impl Settings {
         if let Err(error) = self.store.save(&applied) {
             tracing::error!("Could not save settings.json: {error}");
         }
+    }
+
+    /// Whether the window did not open yet to offer this version.
+    pub fn is_new_offer(&self, version: &str) -> bool {
+        self.applied.lock().offered_version.as_deref() != Some(version)
+    }
+
+    pub fn save_offer(&self, version: &str) {
+        self.save_now(|config| config.offered_version = Some(version.to_owned()));
     }
 
     pub fn save_yellow_border_fix(&self, enabled: bool) {

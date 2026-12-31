@@ -4,6 +4,7 @@
 //! and waits for the old one to close.
 
 use std::{
+    cell::Cell,
     fs::{self, File},
     io::Write,
     path::{Path, PathBuf},
@@ -23,7 +24,7 @@ use windows::Win32::{
     },
 };
 
-use crate::{AppWindow, http, windows_shell};
+use crate::{AppWindow, http, settings::Settings, windows_shell};
 
 const LATEST_RELEASE: &str = "https://api.github.com/repos/f1oRi14/clipzy/releases/latest";
 const DOWNLOAD_PAGE: &str = "https://github.com/f1oRi14/clipzy/releases/latest";
@@ -33,8 +34,12 @@ const PROGRAM_FILE: &str = "clipzy.exe";
 const REPLACES_ARGUMENT: &str = "--replaces";
 
 const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
-/// The network may not be ready when Windows starts.
+/// The network may not be ready when Windows starts, so the first retries come soon.
+const FIRST_RETRY_INTERVAL: Duration = Duration::from_secs(30);
+const FIRST_RETRIES: u32 = 6;
 const RETRY_INTERVAL: Duration = Duration::from_secs(10 * 60);
+/// How often clipzy looks if the game ended, to offer the new version.
+const BUSY_INTERVAL: Duration = Duration::from_secs(20);
 /// The old version may still be saving a clip.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -63,8 +68,10 @@ struct Update {
     sha256: String,
 }
 
-/// Shows the update icon when there is a new version, and connects its card.
-pub fn start(ui: &AppWindow) {
+/// Shows the update icon when there is a new version, and connects its card. The
+/// first time that a version is found, the window opens to offer it: clipzy spends its
+/// life in the tray, where nobody would see the icon.
+pub fn start(ui: &AppWindow, settings: Settings) {
     let found: Arc<Mutex<Option<Update>>> = Arc::default();
     ui.on_open_download_page(|| {
         if let Err(error) = windows_shell::open_page(DOWNLOAD_PAGE) {
@@ -86,30 +93,73 @@ pub fn start(ui: &AppWindow) {
     });
 
     let weak = ui.as_weak();
+    ui.on_update_postponed(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_update_open(false);
+            // Back to the tray, if it was there.
+            if OPENED_FROM_TRAY.take() {
+                let _ = ui.hide();
+            }
+        }
+    });
+
+    let weak = ui.as_weak();
     std::thread::spawn(move || {
+        let mut failures = 0;
         loop {
             let wait = match latest_update(LATEST_RELEASE, env!("CARGO_PKG_VERSION")) {
                 Ok(update) => {
+                    failures = 0;
                     if let Some(update) = update {
                         tracing::info!(version = update.version, "There is a new version");
                         let version = update.version.clone();
                         let news = news(&update.description, windows_is_in_spanish());
                         *found.lock() = Some(update);
+                        let shown_version = version.clone();
                         let _ = weak.upgrade_in_event_loop(move |ui| {
-                            ui.set_update_version(version.into());
+                            ui.set_update_version(shown_version.into());
                             ui.set_update_news(news.into());
                         });
+                        if settings.is_new_offer(&version) {
+                            while windows_shell::something_fills_the_screen() {
+                                std::thread::sleep(BUSY_INTERVAL);
+                            }
+                            settings.save_offer(&version);
+                            let _ = weak.upgrade_in_event_loop(|ui| open_card(&ui));
+                        }
                     }
                     CHECK_INTERVAL
                 }
                 Err(error) => {
                     tracing::info!("Could not look for a new version: {error}");
-                    RETRY_INTERVAL
+                    failures += 1;
+                    if failures <= FIRST_RETRIES {
+                        FIRST_RETRY_INTERVAL
+                    } else {
+                        RETRY_INTERVAL
+                    }
                 }
             };
             std::thread::sleep(wait);
         }
     });
+}
+
+thread_local! {
+    /// Of the thread of the window.
+    static OPENED_FROM_TRAY: Cell<bool> = const { Cell::new(false) };
+}
+
+fn open_card(ui: &AppWindow) {
+    let window = ui.window();
+    if !window.is_visible() {
+        OPENED_FROM_TRAY.set(true);
+        if let Err(error) = ui.show() {
+            tracing::warn!("Could not show the window: {error}");
+        }
+    }
+    window.set_minimized(false);
+    ui.set_update_open(true);
 }
 
 /// If this process was started by an update, waits for the old version to close.

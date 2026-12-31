@@ -92,7 +92,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let ui = AppWindow::new()?;
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     ui.set_creator_name(CREATOR_NAME.into());
-    let notifier = Notifier::start(config.clip_notification, config.clip_sound);
+    let notifier = Notifier::start(config.clip_notification, config.clip_sound_percent);
     let settings = Settings::new(&ui, config.clone(), store);
     check_capture_border(&ui);
     capture::set_yellow_border_fix(config.yellow_border_fix);
@@ -113,7 +113,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     connect_border_fix(&ui, settings.clone(), power_events.clone());
     report::connect(&ui, settings.clone());
 
-    updates::start(&ui);
+    updates::start(&ui, settings.clone());
     settings.check_folder();
     let _timers = [
         watch_clips_folder(&ui, settings.clone()),

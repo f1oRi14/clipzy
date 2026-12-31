@@ -530,7 +530,24 @@ impl CircularBuffer {
         self.storage_failure.take()
     }
 
+    /// Programs that clean the temporary files can delete the folder while it is
+    /// empty, or with everything inside. Footage that is gone leaves the replay, because
+    /// a clip with it could not be saved.
+    fn restore_session_directory(&mut self) {
+        let directory = self.session.dir.path();
+        if directory.is_dir() || fs::create_dir_all(directory).is_err() {
+            return;
+        }
+        while let Some(SegmentStorage::Disk(payload)) =
+            self.segments.front().map(|segment| &segment.storage)
+            && !payload.path.exists()
+        {
+            self.segments.pop_front();
+        }
+    }
+
     fn spill_oldest_memory_segment(&mut self) -> Result<bool, BufferError> {
+        self.restore_session_directory();
         let Some(index) = self
             .segments
             .iter()
@@ -826,6 +843,40 @@ mod tests {
         assert!(small.take_storage_failure().is_none());
     }
 
+    /// Leaves a file where the folder was, so that nothing can be created there.
+    fn break_disk(buffer: &CircularBuffer) -> PathBuf {
+        let path = buffer.session_directory().to_owned();
+        fs::remove_dir_all(&path).unwrap();
+        fs::write(&path, b"").unwrap();
+        path
+    }
+
+    #[test]
+    fn a_deleted_folder_is_created_again() {
+        let mut buffer = CircularBuffer::new(limits()).unwrap();
+        for second in 0..5 {
+            buffer
+                .push_segment(second * 1_000, 1_000, true, b"12".to_vec())
+                .unwrap();
+        }
+        let on_disk = |buffer: &CircularBuffer| buffer.disk_bytes() / 2;
+        let lost = on_disk(&buffer);
+        assert!(lost > 0);
+
+        fs::remove_dir_all(buffer.session_directory()).unwrap();
+        for second in 5..8 {
+            buffer
+                .push_segment(second * 1_000, 1_000, true, b"34".to_vec())
+                .unwrap();
+        }
+        assert!(buffer.take_storage_failure().is_none());
+        assert_eq!(on_disk(&buffer), 3);
+        // Only what was deleted is missing.
+        assert_eq!(buffer.continuous_start_ms(), Some(lost * 1_000));
+        let clip = buffer.snapshot_range(lost * 1_000, 8_000).unwrap();
+        assert!(clip.segments.iter().all(|gop| gop.read_bytes().is_ok()));
+    }
+
     #[test]
     fn newest_footage_survives_when_the_disk_stops_working() {
         let mut buffer = CircularBuffer::new(limits()).unwrap();
@@ -840,8 +891,7 @@ mod tests {
         }
         assert!(buffer.disk_bytes() > 0);
 
-        // No file can be created any more, as on a full disk.
-        fs::remove_dir_all(buffer.session_directory()).unwrap();
+        let blocker = break_disk(&buffer);
         for _ in 0..5 {
             let end_ms = push(&mut buffer).unwrap();
             assert_eq!(buffer.latest_end_ms(), Some(end_ms));
@@ -851,6 +901,7 @@ mod tests {
             assert!(clip.is_complete());
             assert!(clip.segments.iter().all(|gop| gop.read_bytes().is_ok()));
         }
+        fs::remove_file(blocker).unwrap();
     }
 
     #[test]
@@ -862,7 +913,7 @@ mod tests {
                 .unwrap();
         }
         let clip = buffer.snapshot_range(0, 2_000).unwrap();
-        fs::remove_dir_all(buffer.session_directory()).unwrap();
+        let blocker = break_disk(&buffer);
         for second in 2..5 {
             buffer
                 .push_segment(second * 1_000, 1_000, true, b"34".to_vec())
@@ -878,6 +929,7 @@ mod tests {
             .unwrap();
         assert!(buffer.memory_bytes() <= 5);
         assert_eq!(buffer.latest_end_ms(), Some(6_000));
+        fs::remove_file(blocker).unwrap();
     }
 
     #[test]

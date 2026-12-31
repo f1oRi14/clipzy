@@ -23,11 +23,12 @@ use windows::{
     Win32::{
         Foundation::{
             CloseHandle, ERROR_ALREADY_EXISTS, ERROR_CLASS_ALREADY_EXISTS, ERROR_INVALID_PARAMETER,
-            GetLastError, HANDLE, HWND, LPARAM, LRESULT, POINT, WAIT_OBJECT_0, WPARAM,
+            GetLastError, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WAIT_OBJECT_0, WPARAM,
         },
         Graphics::Gdi::{
-            DISPLAY_DEVICEW, EnumDisplayDevicesW, GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY,
-            MONITORINFOEXW, MonitorFromPoint,
+            DISPLAY_DEVICEW, EnumDisplayDevicesW, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST,
+            MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MONITORINFOEXW, MonitorFromPoint,
+            MonitorFromWindow,
         },
         System::{
             LibraryLoader::GetModuleHandleW,
@@ -666,6 +667,44 @@ pub fn set_start_with_windows(enabled: bool) -> Result<(), String> {
         } else {
             Err("reg.exe could not remove the clipzy startup entry".to_owned())
         }
+    }
+}
+
+/// Whether a game, a video or a presentation is using a whole monitor, or nobody is
+/// looking because Windows is locked. It is not a moment to open windows.
+pub fn something_fills_the_screen() -> bool {
+    use windows::Win32::UI::{
+        Shell::{QUNS_ACCEPTS_NOTIFICATIONS, QUNS_QUIET_TIME, SHQueryUserNotificationState},
+        WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowRect},
+    };
+    // SAFETY: the pointers live until each call returns.
+    unsafe {
+        if SHQueryUserNotificationState()
+            .is_ok_and(|state| state != QUNS_ACCEPTS_NOTIFICATIONS && state != QUNS_QUIET_TIME)
+        {
+            return true;
+        }
+        // Windows does not count some borderless games.
+        let window = GetForegroundWindow();
+        let mut name = [0_u16; 16];
+        let length = GetClassNameW(window, &mut name) as usize;
+        let name = String::from_utf16_lossy(&name[..length]);
+        // The desktop fills the screen too.
+        if window.is_invalid() || name == "Progman" || name == "WorkerW" {
+            return false;
+        }
+        let mut area = RECT::default();
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        GetWindowRect(window, &mut area).is_ok()
+            && GetMonitorInfoW(monitor, &mut info).as_bool()
+            && area.left <= info.rcMonitor.left
+            && area.top <= info.rcMonitor.top
+            && area.right >= info.rcMonitor.right
+            && area.bottom >= info.rcMonitor.bottom
     }
 }
 

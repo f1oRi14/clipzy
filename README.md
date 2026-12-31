@@ -48,14 +48,14 @@ clipzy records the default one until it is back.
 
 When a clip is saved, a small notification appears over the game, or on another
 monitor if the game is in exclusive fullscreen, where Windows shows nothing else.
-It is not part of the clips. `CLIP NOTIFICATION` and `CLIP SOUND`, in the menu, turn
-on what you want: to see it, to hear it, both or nothing. The next clip can record
-the sound.
+It is not part of the clips. In the menu, `CLIP ALERT` turns it off or adds a sound,
+with its own volume. The next clip can record the sound.
 
 clipzy records the main monitor. Closing the window leaves it in the tray, next
 to the clock.
 
-A green arrow in the top-left corner means that there is a new version. Click it to
+When there is a new version, clipzy opens its window once to tell you, never over a
+game. After that, a green arrow in the top-left corner remembers it. Click it to
 install it: clipzy downloads it, closes and opens again. To know this, clipzy asks
 GitHub for the latest version when it starts and every six hours. It sends nothing
 about you or your clips, and installs nothing until you click.
