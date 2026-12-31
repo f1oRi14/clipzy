@@ -1,0 +1,53 @@
+name: release
+
+# A tag such as v1.2.3 leaves a draft of that version. A person tries it and publishes it.
+# Started by hand, it only builds the files.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        # The scripts are written for the PowerShell that comes with Windows.
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare the tag with the version in Cargo.toml
+        if: github.ref_type == 'tag'
+        run: |
+          $version = [regex]::Match((Get-Content -Raw Cargo.toml), '(?m)^version = "(.+?)"').Groups[1].Value
+          if ($env:GITHUB_REF_NAME -cne "v$version") { throw "The tag is $env:GITHUB_REF_NAME and Cargo.toml says $version" }
+      - run: cargo test --locked -p clipzy -p clipzy-core
+      - run: .\scripts\build.ps1
+      - run: .\scripts\package.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: clipzy
+          path: |
+            target/release/clipzy.exe
+            dist/clipzy-*.zip
+          if-no-files-found: error
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    # Only this job can write, and it runs no code of the project.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: clipzy
+          path: files
+      - run: gh release create "$GITHUB_REF_NAME" files/target/release/clipzy.exe files/dist/clipzy-*.zip --draft --verify-tag --title "clipzy. ${GITHUB_REF_NAME#v}" --notes "Write the notes before publishing."
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

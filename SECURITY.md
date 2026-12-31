@@ -8,4 +8,4 @@ Only the latest version gets fixes. clipzy tells when there is a new one.
 
 What clipzy does with the network: it asks GitHub for the latest version, and downloads it
 only when you click UPDATE. The download is compared with the SHA-256 that GitHub
-publishes. Clips, settings and logs never leave the PC.
+publishes. Clips, settings and logs never leave the PC. [PRIVACY.md](PRIVACY.md) has the details.

@@ -397,7 +397,6 @@ export component AboutCard inherits Card {
         }
         Label { text: root.version + "  ·  " + root.creator.to-uppercase(); tint: Theme.soft; }
         Rectangle { height: 10px; }
-        // Required by the Slint royalty-free license. Keep it visible.
         AboutSlint { height: 110px; }
         Rectangle { height: 10px; }
         Button { text: "CLOSE"; clicked => { root.close(); } }

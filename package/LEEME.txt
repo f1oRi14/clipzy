@@ -34,7 +34,9 @@ Si algo anda mal, abrí el menú de arriba a la derecha y elegí
 Para borrarlo, desactivá "START WITH WINDOWS", cerralo desde la bandeja y borrá la
 carpeta. Tus clips quedan donde estaban.
 
-Es gratis y de código abierto (licencia MIT, en LICENSE.txt).
+Es gratis y de código abierto. El código es MIT (LICENSE.txt); clipzy.exe incluye Slint y
+se distribuye con la GPL-3.0 (LICENSES\GPL-3.0.txt). El código fuente está en
+https://github.com/f1oRi14/clipzy, y ahí PRIVACY.md cuenta qué se conecta a internet.
 
 
 IN ENGLISH
@@ -44,4 +46,6 @@ save what just happened. Click the names next to AUDIO and MICROPHONE to choose
 the devices that are recorded. The menu can hide the yellow border that Windows
 draws, and turn on or off the notification of a saved clip and its sound. A green arrow in the top-left corner means that there is a new version: click
 it to update. If something goes wrong, choose "REPORT A PROBLEM" in the menu.
-Free and open source (MIT, see LICENSE.txt).
+Free and open source. The code is MIT (LICENSE.txt); clipzy.exe includes Slint and is
+distributed under the GPL-3.0 (LICENSES\GPL-3.0.txt). The source code and the privacy
+policy are at https://github.com/f1oRi14/clipzy.

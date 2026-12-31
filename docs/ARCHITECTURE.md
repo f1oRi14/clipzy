@@ -63,13 +63,21 @@ encoded again, so it takes a moment and does not lose quality.
 
 ## Publishing a version
 
-Change the version in `Cargo.toml`, build, make the ZIP and create a release:
+Change the version in `Cargo.toml`, push it to `main` and then push its tag:
 
 ```powershell
-.\scripts\build.ps1
-.\scripts\package.ps1
-gh release create v1.0.0 dist\clipzy-1.0.0.zip target\release\clipzy.exe --notes-file notes.md
+git tag v1.0.0
+git push origin v1.0.0
 ```
+
+GitHub Actions tests that commit, builds it and leaves a draft with `clipzy.exe` and the
+ZIP. Nobody sees it yet. Try those files, and then publish them:
+
+```powershell
+gh release edit v1.0.0 --notes-file notes.md --draft=false --latest
+```
+
+`release.yml` can also be started by hand: it does the same without creating the draft.
 
 clipzy shows the lines of the notes that start with `- `. Write them in English and,
 after a `---` line, in Spanish. Keep them few and short: five lines are visible.

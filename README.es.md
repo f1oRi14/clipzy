@@ -72,8 +72,8 @@ sale en los clips.
 
 Abrí el menú de arriba a la derecha y elegí `REPORT A PROBLEM`. Se abre GitHub con tu versión de clipzy y
 de Windows, tu placa de video y los últimos avisos ya escritos; vos contás qué pasó.
-Sin cuenta de GitHub, con `COPY` lo podés mandar de otra forma. clipzy no envía nada
-por su cuenta.
+Sin cuenta de GitHub, con `COPY` lo podés mandar de otra forma. clipzy nunca envía un
+reporte por su cuenta.
 
 Si clipzy no abre, [abrí un issue](https://github.com/f1oRi14/clipzy/issues/new/choose). El log
 completo está en `%LOCALAPPDATA%\clipzy\logs`. Puede tener tu nombre de usuario de
@@ -85,7 +85,22 @@ Windows y los nombres de tus dispositivos de audio.
 Está en el [README en inglés](README.md#build). Para colaborar, mirá
 [CONTRIBUTING.md](CONTRIBUTING.md); podés escribir en español.
 
+## Privacidad
+
+Sin cuentas, publicidad ni telemetría, y tus clips nunca salen de tu PC. clipzy solo se
+conecta a GitHub, para buscar versiones nuevas. Los detalles están en
+[PRIVACY.md](PRIVACY.md#privacidad).
+
+## Firma del programa
+
+clipzy todavía no está firmado. Está previsto que use la firma gratuita para proyectos de
+código abierto de [SignPath.io](https://about.signpath.io), con un certificado de
+[SignPath Foundation](https://signpath.org). Las condiciones están en el
+[README en inglés](README.md#code-signing-policy).
+
 ## Licencia
 
-[MIT](LICENSE). Las librerías y las fuentes tienen sus propias licencias, listadas
-en [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+El código de clipzy es [MIT](LICENSE). La ventana usa [Slint](https://slint.dev) con la
+[GPL-3.0](THIRD_PARTY_LICENSES/GPL-3.0.txt), así que `clipzy.exe`, que la incluye, se
+distribuye con la GPL-3.0. Las demás librerías y las fuentes están en
+[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).

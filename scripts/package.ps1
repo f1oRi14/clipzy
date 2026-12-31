@@ -24,6 +24,7 @@ $files = [ordered]@{
     "package/LEEME.txt"                               = "LEEME.txt"
     "LICENSE"                                         = "LICENSE.txt"
     "THIRD_PARTY_NOTICES.txt"                         = "LICENSES/THIRD_PARTY_NOTICES.txt"
+    "THIRD_PARTY_LICENSES/GPL-3.0.txt"                = "LICENSES/GPL-3.0.txt"
     "THIRD_PARTY_LICENSES/Inter-OFL.txt"              = "LICENSES/Inter-OFL.txt"
     "THIRD_PARTY_LICENSES/Prompt-OFL.txt"             = "LICENSES/Prompt-OFL.txt"
     "THIRD_PARTY_LICENSES/windows-capture-LICENCE.txt" = "LICENSES/windows-capture-LICENCE.txt"

@@ -53,7 +53,7 @@ function Find-LicenseFile($Package) {
             $_.Name -match '^(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE|UNLICENSE)'
         })
     if ($Package.license -match 'Slint-Royalty-free') {
-        return @($files | Where-Object { $_.Name -match 'Royalty-free' })
+        return @($files | Where-Object { $_.Name -match '^GPL-3.0' })
     }
     # Where MIT is one of the choices, its text and any extra notice suffice.
     $choices = $Package.license -notmatch '\bAND\b' -and $Package.license -match '\bMIT\b'
@@ -95,7 +95,7 @@ $out = New-Object System.Text.StringBuilder
 [void]$out.AppendLine("code is available, unmodified, at the crates.io address next to each one.")
 [void]$out.AppendLine("windows-capture is a modified copy.")
 [void]$out.AppendLine("Where a library offers several licenses, clipzy. uses it under the one whose")
-[void]$out.AppendLine("text is included here. Slint is used under its Royalty-free License 2.0.")
+[void]$out.AppendLine("text is included here. Slint is used under the GPL, version 3.")
 foreach ($group in $groups.Values) {
     [void]$out.AppendLine().AppendLine($line)
     foreach ($user in $group.Users) { [void]$out.AppendLine($user) }

@@ -73,7 +73,7 @@ border is never part of the clips.
 Open the menu in the top-right corner and choose `REPORT A PROBLEM`. GitHub opens with your version of
 clipzy and Windows, your graphics card and the last warnings already written; you tell
 what happened. Without a GitHub account, `COPY` lets you send it some other way.
-clipzy sends nothing by itself.
+clipzy never sends a report by itself.
 
 If clipzy does not open, [open an issue](https://github.com/f1oRi14/clipzy/issues/new/choose).
 The complete log is in `%LOCALAPPDATA%\clipzy\logs`. It can contain your Windows user
@@ -96,9 +96,26 @@ devices and only run with `-- --ignored --test-threads=1`.
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code is organized, and
 [CONTRIBUTING.md](CONTRIBUTING.md) how to help.
 
+## Privacy
+
+No accounts, ads or telemetry, and your clips never leave your PC. clipzy only connects to
+GitHub, to look for new versions. [PRIVACY.md](PRIVACY.md) has the details.
+
+## Code signing policy
+
+clipzy is not signed yet. It plans to use the free code signing for open source projects of
+[SignPath.io](https://about.signpath.io), with a certificate by
+[SignPath Foundation](https://signpath.org).
+
+- Versions after 1.2.9 are built by [GitHub Actions](.github/workflows/release.yml) from
+  the code in this repository.
+- Author, reviewer and approver: [fiori](https://github.com/f1oRi14), who reviews the
+  changes of other people and approves each version by hand.
+- Privacy policy: [PRIVACY.md](PRIVACY.md).
+
 ## License
 
-[MIT](LICENSE). The libraries and fonts have their own licenses, listed in
-[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). The window uses
-[Slint](https://slint.dev) under its royalty-free license, which asks to keep the
-Slint logo in the About card.
+The code of clipzy is [MIT](LICENSE). The window uses [Slint](https://slint.dev) under the
+[GPL-3.0](THIRD_PARTY_LICENSES/GPL-3.0.txt), so `clipzy.exe`, which contains it, is
+distributed under the GPL-3.0. The other libraries and the fonts are listed in
+[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
