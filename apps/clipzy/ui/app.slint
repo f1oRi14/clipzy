@@ -258,6 +258,7 @@ export component AppWindow inherits Window {
     in property <string> report_text;
     in-out property <bool> start_with_windows: false;
     in-out property <bool> close_to_tray: true;
+    in-out property <bool> check_for_updates: true;
     in-out property <bool> clip_notification: true;
     // Volume of the sound of a saved clip.
     in-out property <float> clip_sound: 0;
@@ -298,6 +299,7 @@ export component AppWindow inherits Window {
     callback open_capture_border_settings();
     callback start_with_windows_toggled(bool);
     callback close_to_tray_toggled(bool);
+    callback check_for_updates_toggled(bool);
     callback clip_notification_toggled(bool);
     callback clip_sound_released(float);
     callback notification_place_chosen(int);
@@ -515,6 +517,12 @@ export component AppWindow inherits Window {
                 has-switch: true;
                 checked: root.close_to_tray;
                 clicked => { root.close_to_tray_toggled(!root.close_to_tray); }
+            }
+            MenuRow {
+                text: "CHECK FOR UPDATES";
+                has-switch: true;
+                checked: root.check_for_updates;
+                clicked => { root.check_for_updates_toggled(!root.check_for_updates); }
             }
             MenuLine { }
             MenuRow {

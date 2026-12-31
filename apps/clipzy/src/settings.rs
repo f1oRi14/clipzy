@@ -63,6 +63,7 @@ impl Settings {
         ui.set_save_directory(config.save_directory.display().to_string().into());
         ui.set_hotkey(config.hotkey.clone().into());
         ui.set_start_with_windows(config.start_with_windows);
+        ui.set_check_for_updates(config.check_for_updates);
         ui.set_close_to_tray(config.close_to_tray);
         ui.set_yellow_border_fix(config.yellow_border_fix);
         ui.set_clip_notification(config.clip_notification);
@@ -255,6 +256,15 @@ impl Settings {
         if let Err(error) = self.store.save(&applied) {
             tracing::error!("Could not save settings.json: {error}");
         }
+    }
+
+    pub fn checks_for_updates(&self) -> bool {
+        self.applied.lock().check_for_updates
+    }
+
+    pub fn save_check_for_updates(&self, enabled: bool) {
+        self.save_now(|config| config.check_for_updates = enabled);
+        self.with_ui(|ui| ui.set_check_for_updates(enabled));
     }
 
     /// Whether the window did not open yet to offer this version.

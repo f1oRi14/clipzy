@@ -62,7 +62,8 @@ When there is a new version, clipzy opens its window once to tell you, never ove
 game. After that, a green arrow in the top-left corner remembers it. Click it to
 install it: clipzy downloads it, closes and opens again. To know this, clipzy asks
 GitHub for the latest version when it starts and every six hours. It sends nothing
-about you or your clips, and installs nothing until you click.
+about you or your clips, and installs nothing until you click. `CHECK FOR UPDATES` in the
+menu turns this off.
 
 If Windows 11 draws a yellow border around the screen, open the menu in the
 top-right corner and choose `REMOVE CAPTURE BORDER` or turn on `FIX YELLOW BORDER`, whichever is there. The

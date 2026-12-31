@@ -10,7 +10,8 @@ your clips never leave it.
 **Looking for a new version.** When it starts and every six hours, or sooner if it could
 not connect, clipzy asks GitHub which is the latest version. The request carries the
 version of clipzy that you have. Like any website, GitHub also sees your IP address.
-There is no setting to turn this off.
+To turn this off, open the menu and turn off `CHECK FOR UPDATES`: clipzy then never
+connects to the internet by itself.
 
 **Installing it.** Only when you click to update, clipzy downloads the new version from
 GitHub.
@@ -56,7 +57,8 @@ tus clips nunca salen de ahí.
 **Buscar una versión nueva.** Al abrirse y cada seis horas, o antes si no se pudo
 conectar, clipzy le pregunta a GitHub cuál es la última versión. El pedido lleva la
 versión de clipzy que tenés. Como cualquier página, GitHub también ve tu dirección IP.
-No hay un ajuste para apagarlo.
+Para apagarlo, abrí el menú y desactivá `CHECK FOR UPDATES`: así clipzy nunca se
+conecta a internet por su cuenta.
 
 **Instalarla.** Solo cuando hacés clic para actualizar, clipzy baja la versión nueva de
 GitHub.

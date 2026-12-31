@@ -62,7 +62,8 @@ Cuando hay una versión nueva, clipzy abre su ventana una vez para avisarte, nun
 de un juego. Después queda una flecha verde arriba a la izquierda. Con un clic
 se instala: clipzy la baja, se cierra y se vuelve a abrir. Para saberlo, le pregunta a
 GitHub cuál es la última versión al abrirse y cada seis horas. No envía nada sobre vos
-ni tus clips, y no instala nada hasta que hagas clic.
+ni tus clips, y no instala nada hasta que hagas clic. Con `CHECK FOR UPDATES`, en el menú,
+se apaga.
 
 Si Windows 11 dibuja un borde amarillo en la pantalla, abrí el menú de arriba a la
 derecha y elegí `REMOVE CAPTURE BORDER` o activá `FIX YELLOW BORDER`, la que aparezca. El borde nunca

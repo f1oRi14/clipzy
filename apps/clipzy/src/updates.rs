@@ -104,13 +104,20 @@ pub fn start(ui: &AppWindow, settings: Settings) {
     });
 
     let weak = ui.as_weak();
-    std::thread::spawn(move || {
+    let checking = settings.clone();
+    let checker = std::thread::spawn(move || {
+        let settings = checking;
         let mut failures = 0;
         loop {
+            if !settings.checks_for_updates() {
+                std::thread::park();
+                continue;
+            }
             let wait = match latest_update(LATEST_RELEASE, env!("CARGO_PKG_VERSION")) {
                 Ok(update) => {
                     failures = 0;
-                    if let Some(update) = update {
+                    // It may have been turned off while GitHub answered.
+                    if let Some(update) = update.filter(|_| settings.checks_for_updates()) {
                         tracing::info!(version = update.version, "There is a new version");
                         let version = update.version.clone();
                         let news = news(&update.description, windows_is_in_spanish());
@@ -140,8 +147,18 @@ pub fn start(ui: &AppWindow, settings: Settings) {
                     }
                 }
             };
-            std::thread::sleep(wait);
+            std::thread::park_timeout(wait);
         }
+    });
+
+    let weak = ui.as_weak();
+    ui.on_check_for_updates_toggled(move |enabled| {
+        settings.save_check_for_updates(enabled);
+        if !enabled && let Some(ui) = weak.upgrade() {
+            ui.set_update_version("".into());
+        }
+        // Turned on, it looks for a new version right away.
+        checker.thread().unpark();
     });
 }
 

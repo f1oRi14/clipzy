@@ -165,6 +165,8 @@ pub struct AppConfig {
     /// Volume of the sound of a saved clip (0-100 percent). Silent by default,
     /// because the next clip records it.
     pub clip_sound_percent: u8,
+    /// Asks GitHub for new versions. Without it, clipzy never connects by itself.
+    pub check_for_updates: bool,
     /// The last version that opened the window to offer itself. Each one does it once.
     pub offered_version: Option<String>,
 }
@@ -192,6 +194,7 @@ impl Default for AppConfig {
             clip_notification: true,
             notification_place: NotificationPlace::TopRight,
             clip_sound_percent: 0,
+            check_for_updates: true,
             offered_version: None,
         }
     }
@@ -570,6 +573,7 @@ mod tests {
         assert!(config.close_to_tray);
         assert!(!config.yellow_border_fix);
         assert!(config.clip_notification);
+        assert!(config.check_for_updates);
         assert_eq!(config.clip_sound_percent, 0);
         assert_eq!(config.system_audio_device_id, None);
     }
