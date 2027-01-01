@@ -13,8 +13,6 @@ momentos de tu pantalla; apretás una tecla y se convierten en un MP4.
 
 **[Descargar para Windows](https://github.com/f1oRi14/clipzy/releases/latest)** · [Ver el video](https://youtu.be/UwyT0J2UaYw) · [Read in English](README.md)
 
-[![Invitame un café en cafecito.app](https://cdn.cafecito.app/imgs/buttons/button_5.svg)](https://cafecito.app/f1ori14)
-
 ![La ventana de clipzy](docs/screenshot.png)
 
 </div>
@@ -90,8 +88,9 @@ Está en el [README en inglés](README.md#build). Para colaborar, mirá
 
 ## Apoyar
 
-clipzy es gratis y va a seguir siéndolo. Si te sirve, me podés
-[invitar un cafecito](https://cafecito.app/f1ori14).
+clipzy es gratis y va a seguir siéndolo. Si te sirve, me podés invitar un cafecito.
+
+[![Invitame un café en cafecito.app](https://cdn.cafecito.app/imgs/buttons/button_5.svg)](https://cafecito.app/f1ori14)
 
 ## Privacidad
 

@@ -13,8 +13,6 @@ memory; press a key and they become an MP4.
 
 **[Download for Windows](https://github.com/f1oRi14/clipzy/releases/latest)** · [Watch the video](https://youtu.be/UwyT0J2UaYw) · [Leer en español](README.es.md)
 
-[![Buy me a coffee on cafecito.app](https://cdn.cafecito.app/imgs/buttons/button_5.svg)](https://cafecito.app/f1ori14)
-
 ![The clipzy window](docs/screenshot.png)
 
 </div>
@@ -101,9 +99,10 @@ devices and only run with `-- --ignored --test-threads=1`.
 
 ## Support
 
-clipzy is free and will stay free. If you like it, you can
-[buy me a coffee on Cafecito](https://cafecito.app/f1ori14), a site from
-Argentina that charges in Argentine pesos.
+clipzy is free and will stay free. If you like it, you can buy me a coffee on Cafecito, a
+site from Argentina that charges in Argentine pesos.
+
+[![Buy me a coffee on cafecito.app](https://cdn.cafecito.app/imgs/buttons/button_5.svg)](https://cafecito.app/f1ori14)
 
 ## Privacy
 
