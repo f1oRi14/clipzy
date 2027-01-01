@@ -86,6 +86,12 @@ Windows y los nombres de tus dispositivos de audio.
 Está en el [README en inglés](README.md#build). Para colaborar, mirá
 [CONTRIBUTING.md](CONTRIBUTING.md); podés escribir en español.
 
+## Apoyar
+
+clipzy es gratis y va a seguir siéndolo. Si te sirve, me podés invitar un cafecito.
+
+[![Invitame un café en cafecito.app](https://cdn.cafecito.app/imgs/buttons/button_5.svg)](https://cafecito.app/f1ori14)
+
 ## Privacidad
 
 Sin cuentas, publicidad ni telemetría, y tus clips nunca salen de tu PC. clipzy solo se

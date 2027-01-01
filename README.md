@@ -97,6 +97,13 @@ devices and only run with `-- --ignored --test-threads=1`.
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code is organized, and
 [CONTRIBUTING.md](CONTRIBUTING.md) how to help.
 
+## Support
+
+clipzy is free and will stay free. If you like it, you can buy me a coffee on Cafecito, a
+site from Argentina that charges in Argentine pesos.
+
+[![Buy me a coffee on cafecito.app](https://cdn.cafecito.app/imgs/buttons/button_5.svg)](https://cafecito.app/f1ori14)
+
 ## Privacy
 
 No accounts, ads or telemetry, and your clips never leave your PC. clipzy only connects to
