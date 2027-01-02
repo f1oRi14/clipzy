@@ -1,4 +1,4 @@
-use super::options::{REPLAY_FINALIZATION_HEADROOM_MS, automatic_bitrate_for_height};
+use super::options::{REPLAY_HEADROOM_MS, automatic_bitrate_for_height};
 use super::*;
 use clipzy_core::{AppConfig, FrameRate, Resolution};
 
@@ -40,13 +40,14 @@ fn hotkey_and_save_destination_changes_do_not_restart_capture() {
 }
 
 #[test]
-fn capture_retention_includes_final_gop_headroom() {
+fn the_replay_keeps_more_than_the_clip() {
     let config = AppConfig::default();
     let options = CaptureOptions::from_config(&config);
     assert_eq!(
         options.retention_ms,
-        u64::from(config.clip_seconds) * 1_000 + REPLAY_FINALIZATION_HEADROOM_MS
+        u64::from(config.clip_seconds) * 1_000 + REPLAY_HEADROOM_MS
     );
+    assert!(options.audio_retention_ms() > options.retention_ms);
 }
 
 #[test]

@@ -3,7 +3,8 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -284,7 +285,7 @@ fn encoder_worker_software(
                             })?;
                     }
                 }
-                if let Some((start_ms, duration_ms, payload)) = gops.finish_if_nonempty()? {
+                if let Some((start_ms, duration_ms, payload)) = gops.finish_if_nonempty() {
                     output
                         .send(EncoderEvent::Gop {
                             start_ms,
@@ -527,8 +528,7 @@ fn encoder_worker_hardware_with_encoder(
                 }
 
                 if let Some(accumulator) = gops.as_mut() {
-                    if let Some((start_ms, duration_ms, payload)) =
-                        accumulator.finish_if_nonempty()?
+                    if let Some((start_ms, duration_ms, payload)) = accumulator.finish_if_nonempty()
                     {
                         output
                             .send(EncoderEvent::Gop {
@@ -608,17 +608,9 @@ pub(super) fn encoder_worker_gpu_surface(
                     );
                 }
             }
-            // Do not block here: the encoder may hold every surface while its output
-            // waits to be read. With nothing in the encoder there is no output to wait
-            // for.
-            let wait = if pending_by_pts.is_empty() {
-                Duration::from_millis(50)
-            } else {
-                Duration::from_millis(2)
-            };
-            let command = match input.recv_timeout(wait) {
+            let command = match input.try_recv() {
                 Ok(command) => command,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
+                Err(TryRecvError::Empty) => {
                     while let Some(event) = encoder.try_receive_event()? {
                         if handle_gpu_surface_hardware_event(
                             event,
@@ -637,9 +629,12 @@ pub(super) fn encoder_worker_gpu_surface(
                             );
                         }
                     }
+                    // A new image and an event of the encoder both end this wait, also
+                    // if they arrived since they were looked for.
+                    thread::park_timeout(Duration::from_millis(100));
                     continue;
                 }
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                Err(TryRecvError::Disconnected) => {
                     return Err("GPU encoder input channel disconnected before Stop".to_owned());
                 }
             };
@@ -812,7 +807,7 @@ pub(super) fn encoder_worker_gpu_surface(
                     }
                     if let Some(accumulator) = gops.as_mut() {
                         if let Some((start_ms, duration_ms, payload)) =
-                            accumulator.finish_if_nonempty()?
+                            accumulator.finish_if_nonempty()
                         {
                             output
                                 .send(EncoderEvent::Gop {

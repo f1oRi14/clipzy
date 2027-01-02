@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     collections::VecDeque,
     fs::{self, OpenOptions},
     io::{self, Write},
@@ -140,14 +141,16 @@ impl SegmentRef {
     }
 
     /// The encoded segment. Read one at a time: a long replay does not fit in memory.
-    pub fn read_bytes(&self) -> Result<Vec<u8>, BufferError> {
+    pub fn read_bytes(&self) -> Result<Cow<'_, [u8]>, BufferError> {
         match &self.storage {
-            SegmentStorage::Memory(payload) => Ok(payload.bytes.to_vec()),
+            SegmentStorage::Memory(payload) => Ok(Cow::Borrowed(&payload.bytes)),
             SegmentStorage::Disk(payload) => {
-                fs::read(&payload.path).map_err(|source| BufferError::Io {
-                    path: payload.path.clone(),
-                    source,
-                })
+                fs::read(&payload.path)
+                    .map(Cow::Owned)
+                    .map_err(|source| BufferError::Io {
+                        path: payload.path.clone(),
+                        source,
+                    })
             }
         }
     }
@@ -221,6 +224,7 @@ pub struct CircularBuffer {
     /// clock, so its moment can be found in the video.
     timeline_origin_100ns: Option<i64>,
     timeline_generation: u64,
+    kept_from_ms: Option<u64>,
     session: Arc<TempSession>,
     storage_failing: bool,
     storage_failure: Option<BufferError>,
@@ -299,6 +303,7 @@ impl CircularBuffer {
             last_end_ms: None,
             timeline_origin_100ns: None,
             timeline_generation: 0,
+            kept_from_ms: None,
             session: Arc::new(TempSession { dir: session_dir }),
             storage_failing: false,
             storage_failure: None,
@@ -613,7 +618,13 @@ impl CircularBuffer {
         })))
     }
 
+    /// Keeps what a clip needs from this moment on while it waits for its last video.
+    pub fn keep_from(&mut self, start_ms: Option<u64>) {
+        self.kept_from_ms = start_ms;
+    }
+
     fn evict_before(&mut self, cutoff_ms: u64) {
+        let cutoff_ms = cutoff_ms.min(self.kept_from_ms.unwrap_or(u64::MAX));
         while self
             .segments
             .front()
@@ -780,7 +791,7 @@ mod tests {
         assert_eq!(buffer.disk_bytes(), 4);
         let snapshot = buffer.snapshot(2_000, 2_000).unwrap();
         assert!(snapshot.segments[0].is_disk_backed());
-        assert_eq!(snapshot.segments[0].read_bytes().unwrap(), b"1234");
+        assert_eq!(*snapshot.segments[0].read_bytes().unwrap(), *b"1234");
     }
 
     #[test]
@@ -961,7 +972,7 @@ mod tests {
             assert!(session_path.exists());
         }
         assert!(session_path.exists());
-        assert_eq!(snapshot.segments[0].read_bytes().unwrap(), b"123456");
+        assert_eq!(*snapshot.segments[0].read_bytes().unwrap(), *b"123456");
         drop(snapshot);
         assert!(!session_path.exists());
     }
@@ -992,7 +1003,7 @@ mod tests {
             4,
             "the newer payload must spill to disk"
         );
-        assert_eq!(snapshot.segments[0].read_bytes().unwrap(), b"1234");
+        assert_eq!(*snapshot.segments[0].read_bytes().unwrap(), *b"1234");
     }
 
     #[test]
@@ -1048,6 +1059,32 @@ mod tests {
             .unwrap();
         let snapshot = buffer.snapshot(2_000, 2_000).unwrap();
         assert_eq!(snapshot.first_uncovered_interval_ms(), Some((0, 1_000)));
+    }
+
+    #[test]
+    fn a_waiting_clip_keeps_its_first_video() {
+        let mut buffer = CircularBuffer::new(BufferLimits {
+            retention_ms: 2_000,
+            memory_bytes: 1_000,
+            disk_bytes: 1_000,
+        })
+        .unwrap();
+        let push = |buffer: &mut CircularBuffer, second: u64| {
+            buffer
+                .push_segment(second * 1_000, 1_000, true, vec![1])
+                .unwrap();
+        };
+        push(&mut buffer, 0);
+        push(&mut buffer, 1);
+        buffer.keep_from(Some(500));
+        for second in 2..6 {
+            push(&mut buffer, second);
+        }
+        assert!(buffer.snapshot_range(500, 5_500).unwrap().is_complete());
+
+        buffer.keep_from(None);
+        push(&mut buffer, 6);
+        assert_eq!(buffer.continuous_start_ms(), Some(5_000));
     }
 
     #[test]
@@ -1159,7 +1196,7 @@ mod tests {
         assert_eq!(buffer.segment_count(), 0);
         // The snapshot still uses it.
         assert_eq!(buffer.memory_bytes(), b"data".len() as u64);
-        assert_eq!(snapshot.segments[0].read_bytes().unwrap(), b"data");
+        assert_eq!(*snapshot.segments[0].read_bytes().unwrap(), *b"data");
         drop(snapshot);
         assert_eq!(buffer.memory_bytes(), 0);
     }

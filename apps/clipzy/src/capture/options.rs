@@ -3,9 +3,12 @@
 use clipzy_core::AppConfig;
 
 pub(super) const SEGMENT_DURATION_MS: u64 = 2_000;
-// Extra video kept beyond the clip length. Saving waits for the encoder, and
-// meanwhile the start of a full-length clip must not be dropped.
-pub(super) const REPLAY_FINALIZATION_HEADROOM_MS: u64 = 7_000;
+/// Extra video kept beyond the clip length, for a hotkey that Windows delivers late.
+/// From then on the clip itself keeps what it needs.
+pub(super) const REPLAY_HEADROOM_MS: u64 = 2_000;
+/// Extra sound. Saving waits up to five seconds for the encoder, and the sound of
+/// the start of the clip must not be dropped meanwhile.
+pub(super) const AUDIO_HEADROOM_MS: u64 = 7_000;
 /// Encoded video kept in RAM; older video goes to disk. A 30-second replay at
 /// 1080p60 needs about 180 MiB, so it never touches the disk.
 pub(super) const NORMAL_MEMORY_BUDGET: u64 = 256 * 1024 * 1024;
@@ -56,6 +59,10 @@ pub(super) fn automatic_bitrate_for_height(target_height: u32, frame_rate: u32) 
 }
 
 impl CaptureOptions {
+    pub(super) fn audio_retention_ms(&self) -> u64 {
+        self.retention_ms - REPLAY_HEADROOM_MS + AUDIO_HEADROOM_MS
+    }
+
     pub(super) fn gop_seconds(&self) -> u32 {
         (self.segment_duration_ms / 1_000).max(1) as u32
     }
@@ -65,8 +72,7 @@ impl CaptureOptions {
         let target_height = config.resolution.height();
         let bitrate = automatic_bitrate_for_height(target_height, frame_rate);
         Self {
-            retention_ms: u64::from(config.clip_seconds.clamp(5, 600)) * 1_000
-                + REPLAY_FINALIZATION_HEADROOM_MS,
+            retention_ms: u64::from(config.clip_seconds.clamp(5, 600)) * 1_000 + REPLAY_HEADROOM_MS,
             frame_rate,
             target_height,
             bitrate,

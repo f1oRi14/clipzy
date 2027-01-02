@@ -359,6 +359,7 @@ impl VideoEncoder {
                 self.telemetry
                     .accepted_frames
                     .fetch_add(1, Ordering::Relaxed);
+                self.wake_worker();
                 Ok(true)
             }
             Err(TrySendError::Full(_)) => {
@@ -372,6 +373,14 @@ impl VideoEncoder {
                 self.telemetry.queue_depth.fetch_sub(1, Ordering::Relaxed);
                 Err(self.worker_failure_after_input_disconnect(true))
             }
+        }
+    }
+
+    /// The encoder of the graphics card also waits for its own events, so a command alone
+    /// does not wake it.
+    fn wake_worker(&self) {
+        if let Some(worker) = &self.worker {
+            worker.thread().unpark();
         }
     }
 
@@ -396,7 +405,10 @@ impl VideoEncoder {
             .input
             .try_send(EncoderCommand::Fail)
         {
-            Ok(()) => Ok(true),
+            Ok(()) => {
+                self.wake_worker();
+                Ok(true)
+            }
             Err(TrySendError::Full(_)) => Ok(false),
             Err(TrySendError::Disconnected(_)) => Err(
                 "Cannot inject a runtime encoder failure because the worker is already disconnected"
@@ -416,6 +428,7 @@ impl VideoEncoder {
             return Ok(Vec::new());
         }
         let stop_send_failed = self.input.send(EncoderCommand::Stop).is_err();
+        self.wake_worker();
 
         // Read the pending events before joining: one may hold the real error.
         let mut events: Vec<EncoderEvent> = self.deferred_events.drain(..).collect();

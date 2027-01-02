@@ -360,13 +360,15 @@ fn queue_clip(
         .filter(|_| current.ready)
         .ok_or("CAPTURE UNAVAILABLE")?;
     let (pressed_ms, generation) = {
-        let buffer = buffer.lock();
+        let mut buffer = buffer.lock();
         let Some(pressed_ms) = buffer.system_timestamp_to_elapsed_ms(hotkey_timestamp_100ns) else {
             tracing::warn!("The hotkey was pressed before this recording started");
             return Err("BUFFER WARMING UP");
         };
+        buffer.keep_from(Some(pressed_ms.saturating_sub(current.duration_ms)));
         (pressed_ms, buffer.timeline_generation())
     };
+    let _kept = KeptReplay(buffer);
 
     // The newest video is still inside the encoder. The clip has to end when the
     // key was pressed, not where the stored video happens to end.
@@ -436,6 +438,15 @@ fn queue_clip(
     });
     publish_status(weak_ui, "SAVING REPLAY...", false);
     Ok(())
+}
+
+/// Lets the replay go on dropping old video when the clip has what it needs.
+struct KeptReplay<'a>(&'a Mutex<CircularBuffer>);
+
+impl Drop for KeptReplay<'_> {
+    fn drop(&mut self) {
+        self.0.lock().keep_from(None);
+    }
 }
 
 /// Waits until the buffer holds the video of `end_ms`.

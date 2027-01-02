@@ -1,17 +1,20 @@
 //! Groups the encoded images in pieces that can be played on their own.
 
-use crate::encoded_segment::{H264Format, H264Sample, H264Segment, encode_segment};
+use crate::encoded_segment::{H264Format, H264Sample, SegmentWriter};
 
 pub(super) struct GopAccumulator {
     pub(super) format: H264Format,
-    pub(super) samples: Vec<H264Sample>,
+    current: Option<SegmentWriter>,
+    /// Size of the previous piece, to ask for memory only once for the next.
+    previous_len: usize,
 }
 
 impl GopAccumulator {
     pub(super) fn new(format: H264Format) -> Self {
         Self {
             format,
-            samples: Vec::new(),
+            current: None,
+            previous_len: 0,
         }
     }
 
@@ -20,52 +23,26 @@ impl GopAccumulator {
         sample: H264Sample,
     ) -> Result<Option<(u64, u64, Vec<u8>)>, String> {
         let mut completed = None;
-
-        // When the software encoder cannot keep up, some images are dropped. The
-        // previous one is extended to the next, so the player holds a picture
-        // instead of finding a hole.
-        if let Some(previous) = self.samples.last_mut() {
-            let duration = sample
-                .pts_100ns
-                .checked_sub(previous.pts_100ns)
-                .filter(|duration| *duration > 0)
-                .ok_or_else(|| {
-                    format!(
-                        "H.264 encoder returned non-increasing presentation timestamps: previous PTS {}, current PTS {}",
-                        previous.pts_100ns, sample.pts_100ns
-                    )
-                })?;
-            previous.duration_100ns = duration;
+        if sample.keyframe {
+            if let Some(current) = self.current.as_mut() {
+                current.extend_last_to(sample.pts_100ns)?;
+            }
+            completed = self.finish_if_nonempty();
+            // A little more than the last one, which is usually enough.
+            let capacity = self.previous_len + self.previous_len / 16;
+            self.current = Some(SegmentWriter::new(&self.format, capacity)?);
         }
-
-        if sample.keyframe && !self.samples.is_empty() {
-            completed = Some(self.finish_current()?);
+        // A GOP without an IDR cannot safely become the first item in the
+        // rolling buffer. Wait until the encoder emits a clean point.
+        if let Some(current) = self.current.as_mut() {
+            current.push(&sample)?;
         }
-        if self.samples.is_empty() && !sample.keyframe {
-            // A GOP without an IDR cannot safely become the first item in the
-            // rolling buffer. Wait until the encoder emits a clean point.
-            return Ok(completed);
-        }
-        self.samples.push(sample);
         Ok(completed)
     }
 
-    pub(super) fn finish_current(&mut self) -> Result<(u64, u64, Vec<u8>), String> {
-        let segment = H264Segment {
-            format: self.format.clone(),
-            samples: std::mem::take(&mut self.samples),
-        };
-        let start_ms = segment.start_ms()?;
-        let duration_ms = segment.duration_ms()?;
-        let payload = encode_segment(&segment)?;
-        Ok((start_ms, duration_ms, payload))
-    }
-
-    pub(super) fn finish_if_nonempty(&mut self) -> Result<Option<(u64, u64, Vec<u8>)>, String> {
-        if self.samples.is_empty() {
-            Ok(None)
-        } else {
-            self.finish_current().map(Some)
-        }
+    pub(super) fn finish_if_nonempty(&mut self) -> Option<(u64, u64, Vec<u8>)> {
+        let finished = self.current.take()?.finish();
+        self.previous_len = finished.2.len();
+        Some(finished)
     }
 }

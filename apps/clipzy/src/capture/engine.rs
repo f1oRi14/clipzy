@@ -158,7 +158,7 @@ impl WindowsCaptureEngine {
         let on_event: CaptureEventCallback = Arc::new(Mutex::new(Box::new(on_event)));
         let device_callback = Arc::clone(&on_event);
         let audio_runtime = AudioRuntime::start(
-            options.retention_ms,
+            options.audio_retention_ms(),
             audio_devices,
             move |source, device| {
                 notify_capture_event(

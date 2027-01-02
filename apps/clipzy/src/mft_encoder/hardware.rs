@@ -6,6 +6,7 @@ use std::slice;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, mpsc};
+use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -90,6 +91,8 @@ pub(super) enum EncoderSignal {
 #[implement(IMFAsyncCallback)]
 pub(super) struct AsyncMftEventCallback {
     sender: Sender<Result<EncoderSignal, String>>,
+    /// The thread that reads the events, in case it is sleeping.
+    reader: Thread,
 }
 
 impl IMFAsyncCallback_Impl for AsyncMftEventCallback_Impl {
@@ -115,6 +118,7 @@ impl IMFAsyncCallback_Impl for AsyncMftEventCallback_Impl {
 
         // This thread belongs to Media Foundation and must not wait.
         let _ = self.sender.send(event_result);
+        self.reader.unpark();
         Ok(())
     }
 }
@@ -536,6 +540,7 @@ impl AsyncMftH264Encoder {
             let (event_sender, event_receiver) = mpsc::channel();
             let callback: IMFAsyncCallback = AsyncMftEventCallback {
                 sender: event_sender,
+                reader: thread::current(),
             }
             .into();
             let event_state = events.cast::<IUnknown>().map_err(|error| {

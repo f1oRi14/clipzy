@@ -5,7 +5,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
-        mpsc::{self, Receiver, SyncSender, TrySendError},
+        mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError},
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -35,9 +35,11 @@ const PACKET_QUEUE_CAPACITY: usize = 256;
 /// packets carry their own timestamps. Demanding games were measured holding
 /// these threads back for up to 590 ms.
 const CAPTURE_BUFFER_DURATION_100NS: i64 = 20_000_000; // 2 s
-const POLL_INTERVAL: Duration = Duration::from_millis(5);
+const POLL_INTERVAL: Duration = Duration::from_millis(20);
+/// How long the reader of the packets waits before looking if it has to stop.
+const PACKET_WAIT: Duration = Duration::from_millis(100);
 /// How often a running worker checks whether it should record another device.
-const DEVICE_CHECK_INTERVAL: Duration = Duration::from_millis(500);
+const DEVICE_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 
 impl AudioSource {
     fn label(self) -> &'static str {
@@ -210,9 +212,9 @@ impl WasapiCaptureHandle {
         }
     }
 
-    /// Non-blocking packet receive. The caller must drain regularly.
-    pub fn try_recv(&self) -> Result<WasapiPacket, mpsc::TryRecvError> {
-        self.packets.try_recv()
+    /// The caller must read regularly.
+    pub fn next_packet(&self, wait: Duration) -> Result<WasapiPacket, RecvTimeoutError> {
+        self.packets.recv_timeout(wait)
     }
 
     pub fn counters(&self) -> AudioCaptureCounters {
@@ -572,7 +574,6 @@ fn run_audio_source(
                 log_audio_continuity(label, handle.counters(), &stats);
                 last_diagnostics = Instant::now();
             }
-            thread::sleep(Duration::from_millis(2));
         }
         handle.stop();
         next_attempt = Instant::now() + delays.after_stream_end;
@@ -611,7 +612,7 @@ fn log_audio_continuity(
     );
 }
 
-/// Moves every queued packet into the rolling buffer. Returns `false` once the
+/// Waits for packets and moves them into the rolling buffer. Returns `false` once the
 /// worker has ended and nothing is left to read.
 fn drain_normalized_packets(
     handle: &WasapiCaptureHandle,
@@ -621,12 +622,14 @@ fn drain_normalized_packets(
     source_label: &str,
     stats: &mut AudioContinuityStats,
 ) -> bool {
+    let mut wait = PACKET_WAIT;
     loop {
-        let packet = match handle.try_recv() {
+        let packet = match handle.next_packet(wait) {
             Ok(packet) => packet,
-            Err(mpsc::TryRecvError::Empty) => return true,
-            Err(mpsc::TryRecvError::Disconnected) => return false,
+            Err(RecvTimeoutError::Timeout) => return true,
+            Err(RecvTimeoutError::Disconnected) => return false,
         };
+        wait = Duration::ZERO;
         stats.observe(&packet, format.sample_rate_hz);
         if packet.timestamp_error {
             normalizer.reset_on_next_packet();

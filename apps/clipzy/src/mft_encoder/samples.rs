@@ -386,49 +386,45 @@ pub(super) fn read_output_sample(
     }))
 }
 
+/// Whether the image can be decoded on its own. All its slices are of the same kind, so
+/// the first one decides and the rest of the image is not read.
 pub(super) fn contains_idr_nal(data: &[u8]) -> bool {
-    // Annex-B: 00 00 01 or 00 00 00 01 start codes.
-    let mut index = 0usize;
-    while index + 3 < data.len() {
-        let start_len = if data[index..].starts_with(&[0, 0, 0, 1]) {
-            4
-        } else if data[index..].starts_with(&[0, 0, 1]) {
-            3
-        } else {
-            index += 1;
-            continue;
-        };
-        let nal_offset = index + start_len;
-        if nal_offset < data.len() && data[nal_offset] & 0x1f == 5 {
-            return true;
-        }
-        index = nal_offset.saturating_add(1);
-    }
+    let is_slice = |kind: &u8| matches!(kind, 1..=5);
+    let first_slice = if has_length_prefixes(data) {
+        length_prefixed_nals(data).find(is_slice)
+    } else {
+        // Annex B: each unit follows 00 00 01.
+        data.windows(4)
+            .filter(|window| window[..3] == [0, 0, 1])
+            .map(|window| window[3] & 0x1f)
+            .find(is_slice)
+    };
+    first_slice == Some(IDR_SLICE)
+}
 
-    // Length-prefixed H.264: a four-byte big-endian NAL length followed by
-    // the NAL header. Reject malformed/truncated lengths conservatively.
-    let mut offset = 0usize;
-    while offset.checked_add(4).is_some_and(|end| end <= data.len()) {
-        let nal_len = u32::from_be_bytes([
-            data[offset],
-            data[offset + 1],
-            data[offset + 2],
-            data[offset + 3],
-        ]) as usize;
-        offset += 4;
-        if nal_len == 0
-            || offset
-                .checked_add(nal_len)
-                .is_none_or(|end| end > data.len())
-        {
-            break;
+const IDR_SLICE: u8 = 5;
+
+/// Whether the units have their length in front. Then they fill the data exactly.
+fn has_length_prefixes(data: &[u8]) -> bool {
+    let mut rest = data;
+    while let Some((length, after)) = rest.split_first_chunk() {
+        let length = u32::from_be_bytes(*length) as usize;
+        match after.get(length..) {
+            Some(next) if length > 0 => rest = next,
+            _ => return false,
         }
-        if data[offset] & 0x1f == 5 {
-            return true;
-        }
-        offset += nal_len;
     }
-    false
+    rest.is_empty() && !data.is_empty()
+}
+
+fn length_prefixed_nals(data: &[u8]) -> impl Iterator<Item = u8> {
+    let mut rest = data;
+    std::iter::from_fn(move || {
+        let (length, after) = rest.split_first_chunk()?;
+        let kind = after.first()? & 0x1f;
+        rest = after.get(u32::from_be_bytes(*length) as usize..)?;
+        Some(kind)
+    })
 }
 
 pub(super) fn nv12_output_size(width: u32, height: u32) -> Result<usize, String> {

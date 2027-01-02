@@ -6,7 +6,8 @@ use super::{
     samples::{
         MFT_INPUT_STREAM_DOES_NOT_ADDREF_FLAG, MFT_INPUT_STREAM_HOLDS_BUFFERS_FLAG,
         MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES_FLAG, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES_FLAG,
-        bgra_to_nv12, bgra_to_nv12_into, copy_bgra_rows_to_rgb32, mft_allows_reusable_input_sample,
+        bgra_to_nv12, bgra_to_nv12_into, contains_idr_nal, copy_bgra_rows_to_rgb32,
+        mft_allows_reusable_input_sample,
     },
     worker::{GpuPoolFailureQuarantineGuard, reconcile_hardware_output_timestamp},
     *,
@@ -323,16 +324,15 @@ fn check_replaced_gpu_frames() {
     for event in encoder.stop_and_drain().unwrap() {
         match event {
             EncoderEvent::Backend { name, .. } => println!("{name}"),
-            EncoderEvent::Gop { payload, .. } => {
+            EncoderEvent::Gop {
+                start_ms,
+                duration_ms,
+                payload,
+            } => {
                 let segment = crate::encoded_segment::decode_segment(&payload).unwrap();
                 timestamps.extend(segment.samples.iter().map(|sample| sample.pts_100ns));
                 buffer
-                    .push_segment(
-                        segment.start_ms().unwrap(),
-                        segment.duration_ms().unwrap(),
-                        true,
-                        payload.clone(),
-                    )
+                    .push_segment(start_ms, duration_ms, true, payload.clone())
                     .unwrap();
             }
             EncoderEvent::Error(error) => panic!("{error}"),
@@ -434,7 +434,11 @@ fn check_encoder_output(selection: EncoderSelection) {
     for event in encoder.stop_and_drain().unwrap() {
         match event {
             EncoderEvent::Backend { name, .. } => println!("{name}"),
-            EncoderEvent::Gop { payload, .. } => {
+            EncoderEvent::Gop {
+                start_ms,
+                duration_ms,
+                payload,
+            } => {
                 let segment = crate::encoded_segment::decode_segment(&payload).unwrap();
                 // The Windows software encoder ignores the description, so
                 // the MP4 check below covers both encoders.
@@ -442,12 +446,7 @@ fn check_encoder_output(selection: EncoderSelection) {
                 println!("stream color description: {color:?}");
                 assert!(matches!(color, None | Some((false, [1, 1, 1]))));
                 buffer
-                    .push_segment(
-                        segment.start_ms().unwrap(),
-                        segment.duration_ms().unwrap(),
-                        true,
-                        payload.clone(),
-                    )
+                    .push_segment(start_ms, duration_ms, true, payload.clone())
                     .unwrap();
                 println!(
                     "profile {} with {} samples",
@@ -750,4 +749,32 @@ fn gop_accumulator_rejects_non_monotonic_encoder_timestamps() {
     gops.push(sample(1_000_000)).unwrap();
     let error = gops.push(sample(900_000)).unwrap_err();
     assert!(error.contains("non-increasing presentation timestamps"));
+}
+
+#[test]
+fn a_keyframe_is_recognized_by_its_first_slice() {
+    let annex_b = |kinds: &[u8]| -> Vec<u8> {
+        kinds
+            .iter()
+            .flat_map(|kind| [0, 0, 0, 1, 0x60 | kind, 0x88, 0x84])
+            .collect()
+    };
+    // The length of the last one looks like a mark of the other format.
+    let length_prefixed = |kinds: &[u8]| -> Vec<u8> {
+        kinds
+            .iter()
+            .flat_map(|kind| {
+                let mut unit = vec![0, 0, 1, 0x41, 0x60 | kind];
+                unit.resize(4 + 0x141, 0x88);
+                unit
+            })
+            .collect()
+    };
+    for write in [&annex_b as &dyn Fn(&[u8]) -> Vec<u8>, &length_prefixed] {
+        assert!(contains_idr_nal(&write(&[9, 7, 8, 5, 5])));
+        assert!(contains_idr_nal(&write(&[5])));
+        assert!(!contains_idr_nal(&write(&[9, 1, 1])));
+        assert!(!contains_idr_nal(&write(&[9, 7, 8])));
+    }
+    assert!(!contains_idr_nal(&[]));
 }

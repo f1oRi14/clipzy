@@ -2,12 +2,14 @@
 //!
 //! It is always 48 kHz stereo and uses the same Windows clock as the video.
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, ops::Range};
 
 const HNS_PER_SECOND: u128 = 10_000_000;
 pub const AUDIO_SAMPLE_RATE_HZ: u32 = 48_000;
 pub const AUDIO_CHANNELS: usize = 2;
-const BYTES_PER_SAMPLE: usize = std::mem::size_of::<f32>();
+const BYTES_PER_SAMPLE: usize = std::mem::size_of::<i16>();
+/// The buffer grows by this much sound.
+const GROWTH_SAMPLES: usize = 5 * AUDIO_SAMPLE_RATE_HZ as usize * AUDIO_CHANNELS;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioChunk {
@@ -40,12 +42,7 @@ impl AudioChunk {
     }
 
     pub fn end_100ns(&self) -> i64 {
-        self.start_100ns
-            .saturating_add(self.duration_100ns().min(i64::MAX as u64) as i64)
-    }
-
-    fn byte_len(&self) -> usize {
-        self.samples.len().saturating_mul(BYTES_PER_SAMPLE)
+        end_of_chunk(self.start_100ns, self.frame_count())
     }
 }
 
@@ -68,7 +65,24 @@ impl AudioSnapshot {
 
     /// The sound between two moments, or `None` if there is none.
     pub fn part(&self, start_100ns: i64, end_100ns: i64) -> Option<Self> {
-        let chunks = chunks_in_range(&self.chunks, start_100ns, end_100ns);
+        let chunks: Vec<AudioChunk> = self
+            .chunks
+            .iter()
+            .filter_map(|chunk| {
+                let frames = frames_in_range(
+                    chunk.start_100ns,
+                    chunk.frame_count(),
+                    start_100ns,
+                    end_100ns,
+                )?;
+                Some(AudioChunk {
+                    start_100ns: end_of_chunk(chunk.start_100ns, frames.start),
+                    samples: chunk.samples
+                        [frames.start * AUDIO_CHANNELS..frames.end * AUDIO_CHANNELS]
+                        .to_vec(),
+                })
+            })
+            .collect();
         (!chunks.is_empty()).then_some(Self {
             requested_start_100ns: start_100ns,
             requested_end_100ns: end_100ns,
@@ -78,37 +92,26 @@ impl AudioSnapshot {
     }
 }
 
-fn chunks_in_range<'a>(
-    chunks: impl IntoIterator<Item = &'a AudioChunk>,
+/// The frames of a chunk that are inside the requested time, if any.
+fn frames_in_range(
+    chunk_start_100ns: i64,
+    frame_count: usize,
     start_100ns: i64,
     end_100ns: i64,
-) -> Vec<AudioChunk> {
-    let mut selected = Vec::new();
-    for chunk in chunks {
-        let overlap_start = chunk.start_100ns.max(start_100ns);
-        let overlap_end = chunk.end_100ns().min(end_100ns);
-        if overlap_end <= overlap_start {
-            continue;
-        }
-
-        // Rounded to whole samples inside the requested time.
-        let first_frame =
-            hns_to_frames_ceil((overlap_start - chunk.start_100ns) as u64).min(chunk.frame_count());
-        let end_frame =
-            hns_to_frames_floor((overlap_end - chunk.start_100ns) as u64).min(chunk.frame_count());
-        if end_frame <= first_frame {
-            continue;
-        }
-
-        selected.push(AudioChunk {
-            start_100ns: chunk
-                .start_100ns
-                .saturating_add(frames_to_100ns(first_frame) as i64),
-            samples: chunk.samples[first_frame * AUDIO_CHANNELS..end_frame * AUDIO_CHANNELS]
-                .to_vec(),
-        });
+) -> Option<Range<usize>> {
+    let overlap_start = chunk_start_100ns.max(start_100ns);
+    let overlap_end = end_of_chunk(chunk_start_100ns, frame_count).min(end_100ns);
+    if overlap_end <= overlap_start {
+        return None;
     }
-    selected
+    // Rounded to whole samples inside the requested time.
+    let first = hns_to_frames_ceil((overlap_start - chunk_start_100ns) as u64).min(frame_count);
+    let end = hns_to_frames_floor((overlap_end - chunk_start_100ns) as u64).min(frame_count);
+    (end > first).then_some(first..end)
+}
+
+fn end_of_chunk(start_100ns: i64, frame_count: usize) -> i64 {
+    start_100ns.saturating_add(frames_to_100ns(frame_count).min(i64::MAX as u64) as i64)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,13 +140,40 @@ impl std::fmt::Display for AudioBufferError {
 
 impl std::error::Error for AudioBufferError {}
 
+/// A packet whose samples are in the block that all of them share.
+#[derive(Debug, Clone, Copy)]
+struct StoredChunk {
+    start_100ns: i64,
+    frame_count: usize,
+    /// The loudest value that the samples can have. Zero means silence, which has no
+    /// samples in the block.
+    peak: f32,
+}
+
+impl StoredChunk {
+    fn end_100ns(&self) -> i64 {
+        end_of_chunk(self.start_100ns, self.frame_count)
+    }
+
+    fn stored_samples(&self) -> usize {
+        if self.peak > 0.0 {
+            self.frame_count * AUDIO_CHANNELS
+        } else {
+            0
+        }
+    }
+}
+
 /// The sound of one source: the PC or the microphone.
+///
+/// Samples take two bytes, like in the clip. Louder ones than the maximum, which the
+/// mix turns down later, keep their value through the peak of their packet.
 #[derive(Debug, Clone)]
 pub struct AudioBuffer {
-    chunks: VecDeque<AudioChunk>,
+    chunks: VecDeque<StoredChunk>,
+    samples: VecDeque<i16>,
     retention_100ns: u64,
     max_bytes: usize,
-    current_bytes: usize,
     timeline_generation: u64,
     latest_end_100ns: Option<i64>,
 }
@@ -152,9 +182,9 @@ impl AudioBuffer {
     pub fn new(retention_ms: u64, max_bytes: usize) -> Self {
         Self {
             chunks: VecDeque::new(),
+            samples: VecDeque::new(),
             retention_100ns: retention_ms.saturating_mul(10_000),
             max_bytes,
-            current_bytes: 0,
             timeline_generation: 0,
             latest_end_100ns: None,
         }
@@ -169,7 +199,7 @@ impl AudioBuffer {
     }
 
     pub fn current_bytes(&self) -> usize {
-        self.current_bytes
+        self.samples.len() * BYTES_PER_SAMPLE
     }
 
     pub fn timeline_generation(&self) -> u64 {
@@ -206,16 +236,56 @@ impl AudioBuffer {
                 return Err(AudioBufferError::NonMonotonicTimestamp);
             }
         }
-        let byte_len = chunk.byte_len();
-        if byte_len > self.max_bytes {
+        if chunk.samples.len() * BYTES_PER_SAMPLE > self.max_bytes {
             return Err(AudioBufferError::ChunkTooLarge);
         }
 
         self.latest_end_100ns = Some(chunk.end_100ns());
-        self.current_bytes = self.current_bytes.saturating_add(byte_len);
-        self.chunks.push_back(chunk);
+        self.store(&chunk);
         self.trim_to_limits();
         Ok(())
+    }
+
+    fn store(&mut self, chunk: &AudioChunk) {
+        let loudest = chunk
+            .samples
+            .iter()
+            .filter(|sample| sample.is_finite())
+            .fold(0.0_f32, |loudest, sample| loudest.max(sample.abs()));
+        let peak = if loudest > 0.0 { loudest.max(1.0) } else { 0.0 };
+        if peak > 0.0 {
+            if self.samples.capacity() - self.samples.len() < chunk.samples.len() {
+                self.samples
+                    .reserve_exact(chunk.samples.len().max(GROWTH_SAMPLES));
+            }
+            let scale = f32::from(i16::MAX) / peak;
+            self.samples.extend(chunk.samples.iter().map(|sample| {
+                let sample = if sample.is_finite() { *sample } else { 0.0 };
+                (sample * scale).round() as i16
+            }));
+        }
+        self.chunks.push_back(StoredChunk {
+            start_100ns: chunk.start_100ns,
+            frame_count: chunk.frame_count(),
+            peak,
+        });
+    }
+
+    fn load(&self, chunk: &StoredChunk, first_sample: usize, frames: Range<usize>) -> AudioChunk {
+        let range = frames.start * AUDIO_CHANNELS..frames.end * AUDIO_CHANNELS;
+        let samples = if chunk.peak > 0.0 {
+            let scale = chunk.peak / f32::from(i16::MAX);
+            self.samples
+                .range(first_sample + range.start..first_sample + range.end)
+                .map(|sample| f32::from(*sample) * scale)
+                .collect()
+        } else {
+            vec![0.0; range.len()]
+        };
+        AudioChunk {
+            start_100ns: end_of_chunk(chunk.start_100ns, frames.start),
+            samples,
+        }
     }
 
     pub fn snapshot_range(
@@ -227,7 +297,19 @@ impl AudioBuffer {
             return Err(AudioBufferError::InvalidRange);
         }
 
-        let selected = chunks_in_range(&self.chunks, requested_start_100ns, requested_end_100ns);
+        let mut first_sample = 0;
+        let mut selected = Vec::new();
+        for chunk in &self.chunks {
+            if let Some(frames) = frames_in_range(
+                chunk.start_100ns,
+                chunk.frame_count,
+                requested_start_100ns,
+                requested_end_100ns,
+            ) {
+                selected.push(self.load(chunk, first_sample, frames));
+            }
+            first_sample += chunk.stored_samples();
+        }
         if selected.is_empty() {
             return Err(AudioBufferError::NoAudioInRange);
         }
@@ -243,7 +325,7 @@ impl AudioBuffer {
     /// Empties the buffer and starts a new timeline.
     pub fn clear(&mut self) {
         self.chunks.clear();
-        self.current_bytes = 0;
+        self.samples.clear();
         self.latest_end_100ns = None;
         self.timeline_generation = self.timeline_generation.wrapping_add(1);
     }
@@ -259,34 +341,16 @@ impl AudioBuffer {
             .front()
             .is_some_and(|chunk| chunk.end_100ns() <= cutoff)
         {
-            if let Some(removed) = self.chunks.pop_front() {
-                self.current_bytes = self.current_bytes.saturating_sub(removed.byte_len());
-            }
+            self.remove_oldest();
         }
-
-        if let Some(front) = self.chunks.front_mut()
-            && front.start_100ns < cutoff
-            && front.end_100ns() > cutoff
-        {
-            let remove_frames =
-                hns_to_frames_ceil((cutoff - front.start_100ns) as u64).min(front.frame_count());
-            if remove_frames > 0 {
-                let remove_samples = remove_frames * AUDIO_CHANNELS;
-                front.samples.drain(..remove_samples);
-                front.start_100ns = front
-                    .start_100ns
-                    .saturating_add(frames_to_100ns(remove_frames) as i64);
-                self.current_bytes = self
-                    .current_bytes
-                    .saturating_sub(remove_samples.saturating_mul(BYTES_PER_SAMPLE));
-            }
+        while self.current_bytes() > self.max_bytes {
+            self.remove_oldest();
         }
+    }
 
-        while self.current_bytes > self.max_bytes {
-            let Some(removed) = self.chunks.pop_front() else {
-                break;
-            };
-            self.current_bytes = self.current_bytes.saturating_sub(removed.byte_len());
+    fn remove_oldest(&mut self) {
+        if let Some(removed) = self.chunks.pop_front() {
+            self.samples.drain(..removed.stored_samples());
         }
     }
 }
@@ -342,7 +406,7 @@ mod tests {
         let overlapping = AudioChunk::new(95_000, vec![0.5; 480 * AUDIO_CHANNELS]).unwrap();
         buffer.push(overlapping).unwrap();
         let second = buffer.chunks.back().unwrap();
-        assert_eq!(second.frame_count(), 456);
+        assert_eq!(second.frame_count, 456);
         assert_eq!(second.start_100ns, 100_000);
     }
 
@@ -387,10 +451,11 @@ mod tests {
         buffer.push(chunk(0, 48_000)).unwrap();
         buffer.push(chunk(1_000, 480)).unwrap();
 
-        let oldest = buffer.chunks.front().unwrap();
-        assert_eq!(oldest.start_100ns, 10 * 10_000);
-        assert_eq!(oldest.frame_count(), 47_520);
-        assert!(buffer.current_bytes() <= 1_000_000);
+        // The first second still has sound that is needed.
+        assert_eq!(buffer.chunks.front().unwrap().start_100ns, 0);
+        buffer.push(chunk(2_000, 480)).unwrap();
+        assert_eq!(buffer.chunks.front().unwrap().start_100ns, 20_000_000);
+        assert_eq!(buffer.current_bytes(), 480 * 2 * 2);
     }
 
     #[test]
@@ -413,11 +478,35 @@ mod tests {
 
     #[test]
     fn byte_limit_discards_oldest_audio_without_exceeding_budget() {
-        let mut buffer = AudioBuffer::new(10_000, 24_000 * 2 * 4);
+        let mut buffer = AudioBuffer::new(10_000, 24_000 * 2 * 2);
         buffer.push(chunk(0, 24_000)).unwrap();
         buffer.push(chunk(500, 24_000)).unwrap();
-        assert!(buffer.current_bytes() <= 24_000 * 2 * 4);
+        assert!(buffer.current_bytes() <= 24_000 * 2 * 2);
         assert_eq!(buffer.len(), 1);
+    }
+
+    #[test]
+    fn stored_sound_keeps_its_value() {
+        let mut buffer = AudioBuffer::new(2_000, 1_000_000);
+        let quiet = vec![0.1, -0.2, 1.0, -1.0];
+        let loud = vec![1.6, -0.4, f32::NAN, 0.0];
+        for (index, samples) in [quiet.clone(), vec![0.0; 4], loud].into_iter().enumerate() {
+            buffer
+                .push(AudioChunk::new(index as i64 * 10_000, samples).unwrap())
+                .unwrap();
+        }
+        // Silence takes no room.
+        assert_eq!(buffer.current_bytes(), 8 * 2);
+        let sound = buffer.snapshot_range(0, 30_000).unwrap();
+        let expected = [quiet, vec![0.0; 4], vec![1.6, -0.4, 0.0, 0.0]];
+        for (chunk, expected) in sound.chunks.iter().zip(expected) {
+            for (actual, expected) in chunk.samples.iter().zip(expected) {
+                assert!(
+                    (actual - expected).abs() < 1.0 / 32_767.0,
+                    "{actual} {expected}"
+                );
+            }
+        }
     }
 
     #[test]
