@@ -4,14 +4,14 @@
 
 # clipzy.
 
-Repetición instantánea para Windows. clipzy guarda en memoria los últimos
-momentos de tu pantalla; apretás una tecla y se convierten en un MP4.
+Una app de clips liviana y simple para Windows. Un solo archivo chico, sin
+cuenta. Gratis y de código abierto.
 
 [![Release](https://img.shields.io/github/v/release/f1oRi14/clipzy?color=5fbf7f)](https://github.com/f1oRi14/clipzy/releases/latest)
 [![Build](https://github.com/f1oRi14/clipzy/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/f1oRi14/clipzy/actions/workflows/windows.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**[Descargar para Windows](https://github.com/f1oRi14/clipzy/releases/latest)** · [Ver el video](https://youtu.be/UwyT0J2UaYw) · [Read in English](README.md)
+**[Descargar para Windows](https://github.com/f1oRi14/clipzy/releases/latest)** · [Página web](https://f1ori14.github.io/clipzy/es/) · [Ver el video](https://youtu.be/UwyT0J2UaYw) · [Read in English](README.md)
 
 ![La ventana de clipzy](docs/screenshot.png)
 
@@ -21,7 +21,7 @@ momentos de tu pantalla; apretás una tecla y se convierten en un MP4.
 - Un solo `.exe` portable, que se actualiza cuando vos querés.
 - Gráficos NVIDIA, AMD e Intel, integrados o dedicados, y un codificador por
   software si no hay ninguno.
-- De 30 segundos a 2 minutos, hasta 1080p a 60 FPS.
+- Guarda los últimos 30 segundos a 2 minutos, hasta 1080p a 60 FPS.
 - Audio de la PC y micrófono, cada uno con su dispositivo y su volumen.
 - Si la carpeta de clips está llena o desconectada, el clip va al escritorio.
 
