@@ -46,14 +46,66 @@ function save() {
   clearTimeout(close);
   if (calm && inSight) { video.currentTime = 0; video.play().catch(() => {}); }
   demo.classList.remove('on'); void demo.offsetWidth;
-  demo.classList.add('on', 'down'); held = !calm;
-  setTimeout(() => demo.classList.remove('down'), 130);
+  demo.classList.add('on'); held = !calm;
   const b = document.createElement('b'); b.textContent = name;
   result.replaceChildren(result.dataset.done + ' ', b);
   app.clips.unshift(name); listClips(); alertClip();
   close = setTimeout(() => { held = false; demo.classList.remove('on'); }, 2000);
 }
-$('key').addEventListener('click', save);
+
+// The key moves like a real one: it goes to the bottom, stays while it is held and
+// springs back when it is let go. It moves even if the animations of Windows are off: it
+// is short and only answers the finger. Then it does not follow the mouse around.
+const key = $('key'), cap = { down: 0, x: 0, y: 0 }, speed = { down: 0, x: 0, y: 0 }, lean = { x: 0, y: 0 };
+let pressed = false, bottom = true, moving = false, before = 0;
+function moveKey(now) {
+  // In small steps, so that it moves the same on every screen.
+  let left = Math.min(now - before, 40) / 1000; before = now;
+  for (; left > 0; left -= .002) {
+    // A quick tap also reaches the bottom before it comes back.
+    if (cap.down > .96) bottom = true;
+    const goal = pressed || !bottom ? 1 : 0, pull = (name, to, force, brake) => {
+      speed[name] += ((to - cap[name]) * force - speed[name] * brake) * .002; cap[name] += speed[name] * .002;
+    };
+    if (goal) pull('down', 1, 9000, 170); else pull('down', 0, 1700, 40);
+    if (cap.down > 1) { cap.down = 1; speed.down = 0; }
+    pull('x', lean.x, 700, 38); pull('y', lean.y, 700, 38);
+  }
+  moving = pressed || !bottom || Math.abs(cap.down) + Math.abs(speed.down) / 50 > .002 || ['x', 'y'].some((n) => Math.abs(cap[n] - lean[n]) + Math.abs(speed[n]) / 50 > .002);
+  drawKey(); if (moving) requestAnimationFrame(moveKey);
+}
+function drawKey() { for (const n in cap) key.style.setProperty('--' + n, cap[n].toFixed(3)); }
+function wakeKey() {
+  if (!moving) { moving = true; before = performance.now(); requestAnimationFrame(moveKey); }
+}
+function pressKey() { pressed = true; bottom = false; wakeKey(); }
+function letGo() { if (pressed) { pressed = false; wakeKey(); } }
+// It leans to the side where the finger is.
+function leanTo(e) {
+  const r = key.getBoundingClientRect(), part = (at, from, size) => Math.max(-1, Math.min(1, (at - from) / size * 2 - 1));
+  lean.x = part(e.clientX, r.left, r.width); lean.y = part(e.clientY, r.top, r.height); wakeKey();
+}
+function straighten() { lean.x = lean.y = 0; wakeKey(); }
+let saved = false;
+key.addEventListener('pointerdown', (e) => {
+  if (e.button) return;
+  leanTo(e); pressKey();
+  // A mouse saves when the key goes down. A finger may only be moving the page.
+  saved = e.pointerType === 'mouse'; if (saved) save();
+});
+key.addEventListener('pointermove', (e) => { if (pressed || (e.pointerType === 'mouse' && !calm)) leanTo(e); });
+key.addEventListener('pointerleave', () => { letGo(); straighten(); });
+for (const end of ['pointerup', 'pointercancel']) addEventListener(end, (e) => { letGo(); if (e.pointerType !== 'mouse' || calm) straighten(); });
+key.addEventListener('contextmenu', (e) => { if (touch) e.preventDefault(); });
+key.addEventListener('click', (e) => {
+  // Without a pointer it comes from the keyboard or from a screen reader.
+  if (e.detail && saved) { saved = false; return; }
+  saved = false; save();
+  if (!e.detail && !pressed) { pressKey(); setTimeout(letGo, 90); }
+});
+let typed = '';
+addEventListener('keyup', (e) => { if (e.code === typed) { typed = ''; letGo(); } });
+addEventListener('blur', () => { typed = ''; letGo(); });
 if (touch) result.textContent = result.dataset.tap;
 
 // Names of the keys as clipzy writes them.
@@ -63,8 +115,8 @@ const hotkey = $('hotkey');
 let waiting = false;
 function setKey(name) {
   waiting = false; hotkey.classList.remove('waiting');
-  app.key = name; hotkey.textContent = name; $('key').textContent = name;
-  $('key').style.fontSize = name.length > 3 ? Math.max(11, 82 / name.length) + 'px' : '';
+  app.key = name; hotkey.textContent = name; $('key-name').textContent = name;
+  $('key-name').style.fontSize = name.length > 3 ? Math.max(11, 88 / name.length) + 'px' : '';
   if (!app.clips.length && !touch) result.textContent = result.dataset.key.replace('{key}', name);
   listClips();
 }
@@ -80,7 +132,7 @@ addEventListener('keydown', (e) => {
   if (!e.repeat && keyName(e) === app.key) {
     // Keys that the page needs keep working on its own buttons.
     if ((e.key === ' ' || e.key === 'Enter') && e.target.closest?.('button, a, input')) return;
-    e.preventDefault(); save();
+    e.preventDefault(); typed = e.code; pressKey(); save();
   }
 });
 
