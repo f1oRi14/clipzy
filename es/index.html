@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>clipzy. Una app de clips liviana y simple para Windows</title>
+<meta name="description" content="Un solo archivo chico, sin cuenta y sin instalar nada. Gratis y de código abierto, para Windows 10 y 11.">
+<meta property="og:title" content="clipzy. Una app de clips liviana y simple para Windows">
+<meta property="og:description" content="Un solo archivo chico, sin cuenta y sin instalar nada. Gratis y de código abierto, para Windows 10 y 11.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://f1ori14.github.io/clipzy/es/">
+<meta property="og:image" content="https://f1ori14.github.io/clipzy/files/share-es.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://f1ori14.github.io/clipzy/es/">
+<link rel="alternate" hreflang="en" href="https://f1ori14.github.io/clipzy/">
+<link rel="alternate" hreflang="es" href="https://f1ori14.github.io/clipzy/es/">
+<meta name="theme-color" content="#0e0e0f">
+<link rel="icon" href="../files/icon.png">
+<link rel="preload" href="../files/Prompt-Bold.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="../files/InterDisplay-Medium.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="../files/InterDisplay-SemiBold.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="../files/page.css">
+</head>
+<body>
+<header>
+  <h1>clipzy.</h1>
+  <div class="intro">
+    <p class="lead">Una app de clips para tus juegos. Liviana, simple y nada más.</p>
+    <p class="actions"><a class="button" id="get" href="https://github.com/f1oRi14/clipzy/releases/latest/download/clipzy.exe">Descargar para Windows</a><button class="button" id="send" type="button" data-sent="Enlace copiado" hidden>Mandarlo a mi PC</button><a class="plain" href="https://youtu.be/UwyT0J2UaYw">Ver el video</a></p>
+    <p class="meta" id="meta" data-phone="clipzy funciona en Windows. Abrí esta página en tu PC para descargarla.">Gratis. Windows 10 y 11. Un solo archivo de 19 MB, sin instalar nada.</p>
+    <div class="thanks" id="thanks" role="status" hidden><p>Se está descargando. Si clipzy te sirve, me podés invitar un cafecito.</p><p><a class="button quiet" href="https://cafecito.app/f1ori14" target="_blank" rel="noopener">Invitame un cafecito</a><a class="plain" href="#warn">¿Te avisó Windows?</a></p></div>
+  </div>
+  <nav><a href="https://github.com/f1oRi14/clipzy">GitHub</a><a href="../" lang="en" hreflang="en">English</a></nav>
+</header>
+<main>
+  <section class="demo" id="demo">
+    <div class="screen">
+      <video id="play" src="../files/play.mp4" poster="../files/play.jpg" muted loop playsinline preload="auto" aria-hidden="true" tabindex="-1"></video>
+      <div class="notice" aria-hidden="true"><i></i>CLIP SAVED<span>1 MIN</span></div>
+    </div>
+    <div class="desk">
+      <button class="key" id="key" type="button" aria-label="Guardar un clip, como al apretar F8">F8</button>
+      <div class="strip" id="strip" aria-hidden="true"></div>
+    </div>
+    <p class="result" id="result" role="status" data-tap="Dale, tocá la tecla" data-done="Guardado como" data-key="Dale, apretá {key}" data-empty="Todavía no hay clips. Apretá {key}.">Dale, apretá F8</p>
+  </section>
+  <section class="how">
+    <div class="try"><div class="win-box"><div class="win" id="win" lang="en">
+  <p class="name">clipzy.</p>
+  <button type="button" class="icon" id="menu-button" aria-label="More settings" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 7h9.5M18.5 7H20M4 17h1.5M10.5 17H20M16 4.5a2.5 2.5 0 1 0 .01 0M8 14.5a2.5 2.5 0 1 0 .01 0"/></svg><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div class="top"><button type="button" class="folder" id="folder" aria-label="Choose folder"><span>Videos\clipzy</span><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 6.5h5.5l2 2.5H20v10H4z"/></svg></button><button type="button" class="raised" id="hotkey" aria-label="Key that saves a clip">F8</button></div>
+  <div class="length"><input type="range" id="length" min="30" max="120" step="5" value="60" aria-label="How much each clip saves"><output id="length-text">1 MIN</output></div>
+  <div class="choice" data-choice="quality" role="group" aria-label="Quality" style="top:23.4em"><button type="button" aria-pressed="false">480P</button><button type="button" aria-pressed="false">720P</button><button type="button" aria-pressed="true">1080P</button></div>
+  <div class="choice" data-choice="fps" role="group" aria-label="FPS" style="top:28.2em"><button type="button" aria-pressed="false">30 FPS</button><button type="button" aria-pressed="true">60 FPS</button></div>
+  <div class="volume" style="top:34.2em"><input type="range" min="0" max="100" value="100" aria-label="AUDIO volume"><output>100%</output><button type="button" data-devices="AUDIO" aria-haspopup="true"><span>AUDIO</span> <i>Headphones (USB Audio)</i><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button></div>
+  <div class="volume" style="top:40.4em"><input type="range" min="0" max="100" value="100" aria-label="MICROPHONE volume"><output>100%</output><button type="button" data-devices="MICROPHONE" aria-haspopup="true"><span>MICROPHONE</span> <i>Microphone (USB Audio)</i><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button></div>
+  <button type="button" class="raised apply" id="apply" disabled>APPLY SETTINGS</button>
+  <p class="status" id="status"><i></i><span>RECORDING</span></p>
+  <div class="panel devices" id="devices" hidden></div>
+  <div class="panel menu" id="menu" hidden>
+    <button type="button" data-card="clips">OPEN CLIPS FOLDER</button><button type="button" data-card="alert">CLIP ALERT</button><button type="button" data-card="monitor">MONITOR</button><hr>
+    <button type="button" role="switch" aria-checked="false">FIX YELLOW BORDER</button><button type="button" role="switch" aria-checked="true">START WITH WINDOWS</button><button type="button" role="switch" aria-checked="true">CLOSE TO TRAY</button><button type="button" role="switch" aria-checked="true">CHECK FOR UPDATES</button><hr>
+    <a href="https://github.com/f1oRi14/clipzy/issues/new/choose">REPORT A PROBLEM</a><button type="button" data-card="about">ABOUT CLIPZY</button>
+  </div>
+  <div class="shade" id="shade" hidden>
+    <div class="panel card" data-name="alert"><h3>clip alert</h3>
+      <button type="button" class="switch" id="show" role="switch" aria-checked="true">SHOW ON SCREEN</button>
+      <div class="places" id="places" role="group" aria-label="Where it shows"><button type="button" aria-label="Top left" aria-pressed="false"></button><button type="button" aria-label="Top" aria-pressed="false"></button><button type="button" aria-label="Top right" aria-pressed="true"></button><button type="button" aria-label="Bottom left" aria-pressed="false"></button><button type="button" aria-label="Bottom" aria-pressed="false"></button><button type="button" aria-label="Bottom right" aria-pressed="false"></button></div><hr>
+      <p class="sound"><span>SOUND</span><output id="sound-text">OFF</output></p><input type="range" id="sound" min="0" max="100" value="0" aria-label="Sound volume">
+      <p class="pair"><button type="button" class="raised" id="test">TEST</button><button type="button" class="raised strong" data-close>DONE</button></p></div>
+    <div class="panel card" data-name="monitor"><h3>monitor</h3>
+      <div class="monitors" id="monitors" role="group" aria-label="Monitor to record"><button type="button" aria-pressed="true">1<small>1920 × 1080</small></button><button type="button" aria-pressed="false">2<small>1920 × 1080</small></button></div>
+      <p class="pair"><button type="button" class="raised strong" data-close>DONE</button></p></div>
+    <div class="panel card" data-name="clips"><h3 id="clips-title">Videos\clipzy</h3><ul id="clips"></ul><p class="pair"><button type="button" class="raised strong" data-close>CLOSE</button></p></div>
+    <div class="panel card about" data-name="about"><img src="../files/icon.png" width="64" height="64" alt=""><h3>clipzy.</h3><p>FIORI</p><p class="pair"><button type="button" class="raised" data-close>CLOSE</button></p></div>
+  </div>
+</div></div><p>Esta es para probar. Todos los botones funcionan.</p></div>
+    <div>
+      <h2>Una ventana.<br>Esa es toda la app.</h2>
+      <p>Sin cuenta, sin publicidad y sin nada que aprender. La configurás una vez y jugás: los últimos momentos están siempre listos por si querés el clip.</p>
+      <dl><div><dt>Cuánto</dt><dd>De 30 segundos a 2 minutos</dd></div><div><dt>Calidad</dt><dd>Hasta 1080p a 60 FPS</dd></div><div><dt>Sonido</dt><dd>PC y micrófono, cada uno con su volumen</dd></div><div><dt>Monitor</dt><dd>El que elijas</dd></div><div><dt>Gráficos</dt><dd>NVIDIA, AMD o Intel, dedicados o integrados (todavía no fue testeado en Intel)</dd></div><div><dt>Clips</dt><dd>MP4 comunes que nunca salen de tu PC</dd></div></dl>
+    </div>
+  </section>
+  <section class="moment">
+    <h2>Después recortalo con <b>moment.</b></h2>
+    <div><p>Nuestra otra app. Quedate con la mejor parte, uní varios clips y dejalos listos para Discord. También es gratis.</p><a class="button quiet" href="https://github.com/f1oRi14/moment">Visitar moment</a></div>
+  </section>
+  <section class="warn" id="warn">
+    <div><h2>Windows te va a avisar. Es normal.</h2><p>clipzy todavía no está firmada y la bajó poca gente, así que Windows no la conoce. Lo podés comprobar vos: el <a href="https://github.com/f1oRi14/clipzy">código es abierto</a>, y GitHub arma el programa a partir de él.</p></div>
+    <div><div class="box" id="box" data-open="Eso era todo. clipzy ya está abierta." data-no="No pasa nada. No se abrió." data-again="Verlo otra vez">
+      <p class="box-title">Windows protegió su PC</p>
+      <p id="box-text" role="status">Windows frenó una aplicación que no conoce.</p>
+      <button type="button" class="link" id="more">Más información</button>
+      <p id="box-app" hidden>Aplicación: clipzy.exe</p>
+      <p class="box-end"><button type="button" id="run" hidden>Ejecutar de todas formas</button><button type="button" id="dont">No ejecutar</button></p>
+    </div><p class="under">Esto es lo que vas a ver. Probalo primero acá.</p></div>
+  </section>
+</main>
+<div class="notice away" id="away" aria-hidden="true"><i></i>CLIP SAVED<span>1 MIN</span></div>
+<footer>
+  <p>Gratis y de código abierto, hecha por <a href="https://github.com/f1oRi14">fiori</a></p>
+  <p><a href="https://github.com/f1oRi14/clipzy">Código</a><a href="https://github.com/f1oRi14/clipzy/blob/main/PRIVACY.md">Privacidad</a><a href="https://cafecito.app/f1ori14">Invitame un cafecito</a></p>
+</footer>
+<script src="../files/page.js"></script>
+</body>
+</html>
